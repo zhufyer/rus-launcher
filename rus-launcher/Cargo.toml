@@ -1,6 +1,6 @@
 [package]
 name = "rus-launcher"
-version = "0.4.4"
+version = "0.4.5"
 edition = "2021"
 description = "Rus Launcher. A Minecraft launcher by Obsifox Studio."
 publish = false

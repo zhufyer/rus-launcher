@@ -73,6 +73,18 @@ pub struct App {
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_fonts(&cc.egui_ctx);
+        // RUS_LAUNCHER_SCALE=2 draws the whole interface at twice the pixels,
+        // which is how the screenshots on the project page are taken.
+        if let Ok(text) = std::env::var("RUS_LAUNCHER_SCALE") {
+            if let Ok(scale) = text.parse::<f32>() {
+                if scale > 0.25 && scale != 1.0 {
+                    cc.egui_ctx.set_pixels_per_point(scale);
+                    cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
+                        Vec2::new(1360.0, 860.0),
+                    ));
+                }
+            }
+        }
         let state = State::new();
         let mut app = Self {
             assets: Assets::new(),

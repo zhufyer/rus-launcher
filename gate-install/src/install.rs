@@ -6,6 +6,10 @@ use std::sync::{Arc, Mutex};
 pub const RELEASES: &str = "https://github.com/obsifox/rus-launcher/releases/latest/download";
 pub const VERSION_FILE: &str = "version.txt";
 
+/// The R, kept beside the installed copy so the shortcut can wear it.
+const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
+
 #[cfg(windows)]
 pub const LAUNCHER: &str = "rus-launcher-windows-x86_64.exe";
 #[cfg(target_os = "linux")]
@@ -77,14 +81,15 @@ fn quiet(cmd: &mut Command) {
 #[cfg(windows)]
 fn register(dir: &Path, exe: &Path) {
     let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\GateInstall";
+    let icon = dir.join("icon.ico").to_string_lossy().replace('\\', "\\\\");
     let exe = exe.to_string_lossy().replace('\\', "\\\\");
     let dir = dir.to_string_lossy().replace('\\', "\\\\");
     let values: [(&str, &str, &str); 6] = [
-        ("DisplayName", "REG_SZ", "Gate Install"),
+        ("DisplayName", "REG_SZ", "Rus Launcher"),
         ("Publisher", "REG_SZ", "Obsifox Studio"),
         ("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION")),
         ("InstallLocation", "REG_SZ", &dir),
-        ("DisplayIcon", "REG_SZ", &exe),
+        ("DisplayIcon", "REG_SZ", &icon),
         ("UninstallString", "REG_SZ", &format!("\"{}\" /uninstall", exe)),
     ];
     for (name, kind, value) in values {
@@ -101,18 +106,26 @@ fn shortcuts(dir: &Path, exe: &Path) {
         "$ws = New-Object -ComObject WScript.Shell\n\
          $target = '{exe}'\n\
          $work = '{dir}'\n\
+         $icon = '{ico}'\n\
          $paths = @()\n\
-         $paths += Join-Path ([Environment]::GetFolderPath('Desktop')) 'Gate Install.lnk'\n\
-         $paths += Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs\\Gate Install.lnk'\n\
+         $paths += Join-Path ([Environment]::GetFolderPath('Desktop')) 'Rus Launcher.lnk'\n\
+         $paths += Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs\\Rus Launcher.lnk'\n\
+         foreach ($name in @('Gate Install.lnk','GateInstall.lnk')) {{\n\
+           foreach ($old in @((Join-Path ([Environment]::GetFolderPath('Desktop')) $name), (Join-Path $env:APPDATA ('Microsoft\\Windows\\Start Menu\\Programs\\' + $name)))) {{\n\
+             if (Test-Path $old) {{ Remove-Item -LiteralPath $old -Force }}\n\
+           }}\n\
+         }}\n\
          foreach ($p in $paths) {{\n\
            $s = $ws.CreateShortcut($p)\n\
            $s.TargetPath = $target\n\
            $s.WorkingDirectory = $work\n\
-           $s.Description = 'Gate Install'\n\
+           $s.IconLocation = \"$icon,0\"\n\
+           $s.Description = 'Rus Launcher'\n\
            $s.Save()\n\
          }}\n",
         exe = exe.to_string_lossy(),
-        dir = dir.to_string_lossy()
+        dir = dir.to_string_lossy(),
+        ico = dir.join("icon.ico").to_string_lossy()
     );
     if fs::write(&script, ps).is_err() {
         return;
@@ -129,17 +142,30 @@ fn shortcuts(dir: &Path, exe: &Path) {
     let _ = fs::remove_file(script);
 }
 
+/// Leaves the R where the desktop can find it: beside the program, and in the icon theme.
+fn write_icons(dir: &Path) {
+    let _ = fs::write(dir.join("icon.png"), ICON_PNG);
+    let _ = fs::write(dir.join("icon.ico"), ICON_ICO);
+}
+
 #[cfg(not(windows))]
 fn entry_point(dir: &Path, exe: &Path) {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     if let Some(home) = home {
+        let theme = home.join(".local/share/icons/hicolor/512x512/apps");
+        let _ = fs::create_dir_all(&theme);
+        let _ = fs::write(theme.join("rus-launcher.png"), ICON_PNG);
+
         let apps = home.join(".local/share/applications");
         let _ = fs::create_dir_all(&apps);
-        let file = apps.join("gate-install.desktop");
+        // the entry used to carry the installer's own name
+        let _ = fs::remove_file(apps.join("gate-install.desktop"));
+        let file = apps.join("rus-launcher.desktop");
         let body = format!(
-            "[Desktop Entry]\nType=Application\nName=Gate Install\nExec=\"{}\"\nPath={}\nTerminal=false\nCategories=Utility;\n",
+            "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Rus Launcher\nComment=Game launcher by Obsifox Studio\nExec=\"{}\"\nPath={}\nIcon={}\nTerminal=false\nCategories=Game;Utility;\n",
             exe.to_string_lossy(),
-            dir.to_string_lossy()
+            dir.to_string_lossy(),
+            dir.join("icon.png").to_string_lossy()
         );
         let _ = fs::write(file, body);
     }
@@ -162,27 +188,35 @@ pub fn ensure_installed(log: &Log) -> PathBuf {
             .unwrap_or(false);
 
         if !same {
-            log.line("Installing Gate Install.");
+            log.line("Installing Rus Launcher.");
             if let Ok(bytes) = fs::read(&exe) {
                 if fs::write(&installed, bytes).is_err() {
                     log.line("Could not copy the installer.");
                 }
             }
-            #[cfg(windows)]
-            {
-                register(&dir, &installed);
+        } else {
+            log.line("Rus Launcher is already installed.");
+        }
+
+        // every start refreshes the icons and the shortcut, so an older install
+        // grows into the new name on its own
+        write_icons(&dir);
+        #[cfg(windows)]
+        {
+            register(&dir, &installed);
+            shortcuts(&dir, &installed);
+            if !same {
                 log.line("Registered in the Windows registry.");
-                shortcuts(&dir, &installed);
-                log.line("Shortcuts added to the desktop and start menu.");
+                log.line("Shortcut added to the desktop and start menu.");
             }
-            #[cfg(not(windows))]
-            {
-                entry_point(&dir, &installed);
+        }
+        #[cfg(not(windows))]
+        {
+            entry_point(&dir, &installed);
+            if !same {
                 log.line("Application entry added.");
             }
-            return dir;
         }
-        log.line("Gate Install is already installed.");
         return dir;
     }
 

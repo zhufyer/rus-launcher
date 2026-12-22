@@ -21,7 +21,9 @@ const FONT_MEDIUM: &[u8] = include_bytes!("../assets/Inter-Medium.ttf");
 const FONT_SEMIBOLD: &[u8] = include_bytes!("../assets/Inter-SemiBold.ttf");
 
 const SPLASH_SECS: u64 = 3;
-const DESIGN: Vec2 = Vec2::new(420.0, 728.0);
+const DESIGN: Vec2 = Vec2::new(420.0, 620.0);
+/// The window sits this far above the middle of the screen.
+const LIFT: f32 = 30.0;
 
 enum Phase {
     Splash,
@@ -104,7 +106,8 @@ impl GateInstall {
         }
         let monitor = ctx.input(|input| input.viewport().monitor_size);
         if let Some(monitor) = monitor {
-            let pos = Pos2::new((monitor.x - size.x) * 0.5, (monitor.y - size.y) * 0.5);
+            let y = ((monitor.y - size.y) * 0.5 - LIFT).max(0.0);
+            let pos = Pos2::new((monitor.x - size.x) * 0.5, y);
             ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos));
             self.placed = true;
         }
@@ -137,7 +140,7 @@ impl eframe::App for GateInstall {
             ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Transparent(true));
             ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(false));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title("Gate Install".into()));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title("Rus Launcher".into()));
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(DESIGN));
             self.start_work();
         }
@@ -201,8 +204,12 @@ impl GateInstall {
                 let at = |x: f32, y: f32| rect.min + Vec2::new(x * s, y * s);
                 {
                     let painter = ui.painter();
+                    // the art keeps its own shape; the window is shorter than the
+                    // picture now, so the overflow falls behind the bottom panel
+                    let art_h = rect.width() / self.splash.aspect_ratio();
+                    let art = Rect::from_min_size(rect.min, Vec2::new(rect.width(), art_h));
                     painter.add(
-                        egui::epaint::RectShape::filled(rect, 3, Color32::WHITE)
+                        egui::epaint::RectShape::filled(art, 3, Color32::WHITE)
                             .with_texture(self.splash.id(), unit_uv()),
                     );
                     let logo_h = 52.0 * s;
@@ -270,7 +277,10 @@ impl GateInstall {
                 }
 
                 // status block where the install button used to be
-                let panel = Rect::from_min_max(Pos2::new(rect.left(), rect.top() + 548.0 * s), rect.max);
+                let panel = Rect::from_min_max(
+                    Pos2::new(rect.left(), rect.bottom() - 180.0 * s),
+                    rect.max,
+                );
                 ui.painter().rect_filled(
                     panel,
                     CornerRadius::ZERO,
@@ -283,7 +293,7 @@ impl GateInstall {
                     "Installing"
                 };
                 ui.painter().text(
-                    Pos2::new(rect.center().x, rect.top() + 574.0 * s),
+                    Pos2::new(rect.center().x, rect.bottom() - 154.0 * s),
                     Align2::CENTER_CENTER,
                     headline,
                     FontId::new(15.0 * s, FontFamily::Name("semibold".into())),
@@ -292,7 +302,7 @@ impl GateInstall {
 
                 // indeterminate progress bar
                 let bar = Rect::from_center_size(
-                    Pos2::new(rect.center().x, rect.top() + 602.0 * s),
+                    Pos2::new(rect.center().x, rect.bottom() - 126.0 * s),
                     Vec2::new(300.0 * s, 6.0 * s),
                 );
                 ui.painter()
@@ -321,7 +331,7 @@ impl GateInstall {
                 let shown: Vec<String> = lines.iter().rev().take(3).cloned().collect();
                 for (i, line) in shown.iter().enumerate() {
                     ui.painter().text(
-                        Pos2::new(rect.center().x, rect.top() + (634.0 + i as f32 * 20.0) * s),
+                        Pos2::new(rect.center().x, rect.bottom() - (94.0 + i as f32 * 20.0) * s),
                         Align2::CENTER_CENTER,
                         line.clone(),
                         FontId::new(12.0 * s, FontFamily::Proportional),
@@ -332,7 +342,7 @@ impl GateInstall {
                 ui.painter().text(
                     Pos2::new(rect.right() - 14.0 * s, rect.bottom() - 12.0 * s),
                     Align2::RIGHT_BOTTOM,
-                    "Gate Install",
+                    "Rus Launcher",
                     FontId::new(10.0 * s, FontFamily::Proportional),
                     Color32::from_rgb(148, 154, 166),
                 );
@@ -344,6 +354,19 @@ fn unit_uv() -> Rect {
     Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0))
 }
 
+/// The R, on the window and in the taskbar.
+fn window_icon() -> Option<egui::IconData> {
+    let image = image::load_from_memory(MARK_PNG).ok()?;
+    let image = image.resize(64, 64, image::imageops::FilterType::Lanczos3);
+    let rgba = image.to_rgba8();
+    let size = (rgba.width(), rgba.height());
+    Some(egui::IconData {
+        rgba: rgba.into_raw(),
+        width: size.0,
+        height: size.1,
+    })
+}
+
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "/uninstall") {
@@ -353,18 +376,22 @@ fn main() -> eframe::Result {
     }
 
     let viewport = egui::ViewportBuilder::default()
-        .with_title("Gate Install")
+        .with_title("Rus Launcher")
         .with_inner_size([480.0, 148.0])
         .with_decorations(false)
         .with_transparent(true)
         .with_resizable(false)
         .with_taskbar(true);
+    let viewport = match window_icon() {
+        Some(icon) => viewport.with_icon(icon),
+        None => viewport,
+    };
     let options = eframe::NativeOptions {
         viewport,
         ..Default::default()
     };
     eframe::run_native(
-        "Gate Install",
+        "Rus Launcher",
         options,
         Box::new(|cc| Ok(Box::new(GateInstall::new(cc)))),
     )

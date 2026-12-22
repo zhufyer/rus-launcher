@@ -39,38 +39,47 @@
 
 ## Screens
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/home.png" alt="Home" width="100%"><br>
-      <sub><b>Home</b> — what is new, and the skin you wear</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/instance.png" alt="Instances" width="100%"><br>
-      <sub><b>Instances</b> — every client on this machine</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/mods.png" alt="Mods" width="100%"><br>
-      <sub><b>Mods</b> — Modrinth and CurseForge, in one search</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/directory.png" alt="Directory" width="100%"><br>
-      <sub><b>Directory</b> — what one instance has installed</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/settings.png" alt="Settings" width="100%"><br>
-      <sub><b>Settings</b> — where the skin comes from, and how it reaches the game</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/update.png" alt="Update" width="100%"><br>
-      <sub><b>Updates</b> — the launcher asks GitHub, then replaces itself</sub>
-    </td>
-  </tr>
-</table>
+Every shot is the real interface, taken at twice the pixels.
+
+<p align="center">
+  <img src="docs/home.png" alt="Home" width="100%"><br>
+  <sub><b>Home</b> — what is new, and the skin you wear</sub>
+</p>
+
+<br>
+
+<p align="center">
+  <img src="docs/instance.png" alt="Instances" width="100%"><br>
+  <sub><b>Instances</b> — every client on this machine</sub>
+</p>
+
+<br>
+
+<p align="center">
+  <img src="docs/directory.png" alt="Directory" width="100%"><br>
+  <sub><b>Directory</b> — what one instance has installed</sub>
+</p>
+
+<br>
+
+<p align="center">
+  <img src="docs/mods.png" alt="Mods" width="100%"><br>
+  <sub><b>Mods</b> — Modrinth and CurseForge, in one search</sub>
+</p>
+
+<br>
+
+<p align="center">
+  <img src="docs/settings.png" alt="Settings" width="100%"><br>
+  <sub><b>Settings</b> — where the skin comes from, and how it reaches the game</sub>
+</p>
+
+<br>
+
+<p align="center">
+  <img src="docs/update.png" alt="Updates" width="100%"><br>
+  <sub><b>Updates</b> — the launcher asks GitHub, then replaces itself</sub>
+</p>
 
 <br>
 
