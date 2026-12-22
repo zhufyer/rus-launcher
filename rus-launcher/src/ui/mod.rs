@@ -1,0 +1,209 @@
+//! Pages and overlays. Shared drawing helpers live here.
+
+pub mod browse;
+pub mod home;
+pub mod instance;
+pub mod library;
+pub mod modals;
+pub mod palette;
+pub mod settings;
+pub mod shell;
+pub mod toasts;
+
+use egui::{Color32, CornerRadius, Pos2, Rect, TextureHandle, Ui, Vec2};
+use rus_core::instance::{Cover, Instance, Loader};
+
+use crate::app::App;
+use crate::theme::*;
+use crate::widgets;
+
+/// The picture an instance is shown with, when it is ready.
+pub fn cover_texture(app: &mut App, instance: &Instance) -> Option<TextureHandle> {
+    match &instance.cover {
+        Cover::Custom(path) => {
+            let ctx = app.ctx.clone();
+            app.textures.file(&ctx, path).or_else(|| version_poster(app, &instance.game_version))
+        }
+        Cover::Poster(stem) => app.textures.bundled(&format!("posters/{stem}.jpg")),
+        Cover::Version => {
+            if instance.loader == Loader::Horizon {
+                None
+            } else {
+                version_poster(app, &instance.game_version)
+            }
+        }
+    }
+}
+
+pub fn version_poster(app: &mut App, version: &str) -> Option<TextureHandle> {
+    let art = rus_core::versions::art_for(version);
+    app.textures.bundled(&format!("posters/{}.jpg", art.file))
+}
+
+pub fn version_icon(app: &mut App, version: &str) -> Option<TextureHandle> {
+    let art = rus_core::versions::art_for(version);
+    app.textures.bundled(&format!("icons/{}.png", art.file))
+}
+
+/// Paints `texture` into `rect` like CSS `object-fit: cover`, optionally zoomed.
+pub fn paint_cover(ui: &Ui, rect: Rect, texture: &TextureHandle, r: CornerRadius, zoom: f32, tint: Color32) {
+    let size = texture.size_vec2();
+    if size.x <= 0.0 || size.y <= 0.0 {
+        return;
+    }
+    let target = rect.width() / rect.height();
+    let source = size.x / size.y;
+    let (mut uw, mut uh) = if source > target { (target / source, 1.0) } else { (1.0, source / target) };
+    uw /= zoom.max(1.0);
+    uh /= zoom.max(1.0);
+    let uv = Rect::from_center_size(Pos2::new(0.5, 0.5), Vec2::new(uw, uh));
+    egui::Image::new((texture.id(), rect.size()))
+        .uv(uv)
+        .corner_radius(r)
+        .tint(tint)
+        .paint_at(ui, rect);
+}
+
+/// Horizon's card art: drawn, not bundled, so nothing of Horizon's branding is copied.
+pub fn paint_horizon_art(ui: &Ui, rect: Rect, r: CornerRadius) {
+    let painter = ui.painter_at(rect);
+    let sky_top = Color32::from_rgb(0x12, 0x14, 0x2e);
+    let sky_mid = Color32::from_rgb(0x3a, 0x2b, 0x5c);
+    let glow = Color32::from_rgb(0xff, 0x9a, 0x5a);
+    painter.rect_filled(rect, r, sky_top);
+    let horizon_y = rect.top() + rect.height() * 0.62;
+    widgets::vertical_fade(&painter, Rect::from_min_max(rect.min, Pos2::new(rect.right(), horizon_y)), sky_top, sky_mid);
+    widgets::vertical_fade(
+        &painter,
+        Rect::from_min_max(Pos2::new(rect.left(), horizon_y - rect.height() * 0.18), Pos2::new(rect.right(), horizon_y)),
+        alpha(glow, 0.0),
+        alpha(glow, 0.55),
+    );
+    let sun = Pos2::new(rect.center().x + rect.width() * 0.12, horizon_y);
+    painter.circle_filled(sun, rect.height() * 0.16, alpha(Color32::from_rgb(0xff, 0xc8, 0x7a), 0.9));
+    painter.circle_filled(sun, rect.height() * 0.24, alpha(glow, 0.18));
+    // blocky hills
+    let ground = Color32::from_rgb(0x14, 0x12, 0x22);
+    let step = (rect.width() / 18.0).max(6.0);
+    let mut x = rect.left();
+    let mut i = 0u32;
+    while x < rect.right() {
+        let h = (((i * 7919) % 13) as f32 / 13.0) * rect.height() * 0.08 + rect.height() * 0.02;
+        painter.rect_filled(Rect::from_min_max(Pos2::new(x, horizon_y - h), Pos2::new((x + step).min(rect.right()), rect.bottom())), CornerRadius::ZERO, ground);
+        x += step;
+        i += 1;
+    }
+    widgets::vertical_fade(&painter, Rect::from_min_max(Pos2::new(rect.left(), horizon_y), rect.max), alpha(ground, 0.0), alpha(BG_0, 0.6));
+}
+
+/// The card picture of an instance, with a skeleton until it loads.
+pub fn paint_instance_art(app: &mut App, ui: &Ui, rect: Rect, instance: &Instance, r: CornerRadius, zoom: f32) {
+    if instance.loader == Loader::Horizon && instance.cover == Cover::Version {
+        paint_horizon_art(ui, rect, r);
+        return;
+    }
+    match cover_texture(app, instance) {
+        Some(texture) => paint_cover(ui, rect, &texture, r, zoom, Color32::WHITE),
+        None => widgets::skeleton(ui.painter(), rect, r.nw, app.now()),
+    }
+}
+
+/// Small square thumbnail (dock, play bar, lists).
+pub fn paint_instance_thumb(app: &mut App, ui: &Ui, rect: Rect, instance: &Instance, r: u8) {
+    paint_instance_art(app, ui, rect, instance, radius(r), 1.0);
+}
+
+/// A Modrinth project icon, or a generated tile with its initial.
+pub fn paint_project_icon(app: &mut App, ui: &Ui, rect: Rect, url: Option<&str>, title: &str) {
+    let r = radius(R_MD);
+    if let Some(url) = url.filter(|u| !u.is_empty()) {
+        if let Some(texture) = app.textures.remote(url, 128) {
+            paint_cover(ui, rect, &texture, r, 1.0, Color32::WHITE);
+            return;
+        }
+        if !app.textures.failed(url) {
+            widgets::skeleton(ui.painter(), rect, R_MD, app.now());
+            return;
+        }
+    }
+    let hash = title.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+    let palette = [
+        Color32::from_rgb(0x2f, 0x8f, 0x5b),
+        Color32::from_rgb(0x6c, 0x4c, 0xd6),
+        Color32::from_rgb(0xc2, 0x7c, 0x2c),
+        Color32::from_rgb(0x2d, 0x6f, 0xc7),
+        Color32::from_rgb(0xb8, 0x3b, 0x5e),
+        Color32::from_rgb(0x3d, 0x8c, 0x8c),
+    ];
+    let base = palette[(hash as usize) % palette.len()];
+    widgets::gradient_rect(ui.painter(), rect, r, mix(base, Color32::WHITE, 0.15), mix(base, Color32::BLACK, 0.25));
+    let initial: String = title.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into());
+    let g = widgets::galley(ui, &initial, semibold(rect.height() * 0.42), Color32::WHITE, f32::INFINITY);
+    ui.painter().galley(rect.center() - g.size() / 2.0, g, Color32::WHITE);
+}
+
+/// The player's face from the worn skin, or Steve's colours as a stand-in.
+pub fn paint_face(app: &mut App, ui: &Ui, rect: Rect) {
+    if let Some(texture) = skin_texture(app, "skin:face") {
+        egui::Image::new((texture.id(), rect.size())).corner_radius(radius(R_SM)).paint_at(ui, rect);
+        return;
+    }
+    let painter = ui.painter();
+    painter.rect_filled(rect, radius(R_SM), Color32::from_rgb(0x6b, 0x4a, 0x32));
+    let unit = rect.width() / 8.0;
+    let skin = Color32::from_rgb(0xb7, 0x83, 0x6b);
+    painter.rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, unit * 2.0), Vec2::new(rect.width(), unit * 6.0)), radius(R_SM), skin);
+    painter.rect_filled(Rect::from_min_size(rect.min + Vec2::new(unit, unit * 4.0), Vec2::splat(unit)), CornerRadius::ZERO, Color32::WHITE);
+    painter.rect_filled(Rect::from_min_size(rect.min + Vec2::new(unit * 2.0, unit * 4.0), Vec2::splat(unit)), CornerRadius::ZERO, Color32::from_rgb(0x52, 0x3d, 0x89));
+    painter.rect_filled(Rect::from_min_size(rect.min + Vec2::new(unit * 5.0, unit * 4.0), Vec2::splat(unit)), CornerRadius::ZERO, Color32::from_rgb(0x52, 0x3d, 0x89));
+    painter.rect_filled(Rect::from_min_size(rect.min + Vec2::new(unit * 6.0, unit * 4.0), Vec2::splat(unit)), CornerRadius::ZERO, Color32::WHITE);
+}
+
+/// Builds (once) and returns one of the skin views.
+pub fn skin_texture(app: &mut App, key: &str) -> Option<TextureHandle> {
+    if let Some(t) = app.textures.get(key) {
+        return Some(t);
+    }
+    let skin = app.services.skin.clone()?;
+    let views = crate::textures::skin_views(&skin.bytes, skin.model == "slim")?;
+    let ctx = app.ctx.clone();
+    app.textures.put(&ctx, "skin:face", views.face, true);
+    app.textures.put(&ctx, "skin:front", views.front, true);
+    app.textures.put(&ctx, "skin:back", views.back, true);
+    app.textures.get(key)
+}
+
+/// "26.3 · Fabric · 4 mods"
+pub fn instance_line(app: &App, instance: &Instance) -> String {
+    let mods = app
+        .instance_ui
+        .scans
+        .get(&(instance.id, rus_core::content::Kind::Mods))
+        .map(|v| v.len())
+        .unwrap_or(0);
+    if instance.loader.runs_java_mods() {
+        format!("{} · {} · {mods} mod{}", instance.game_version, instance.loader.label(), if mods == 1 { "" } else { "s" })
+    } else {
+        format!("{} · {}", instance.game_version, instance.loader.label())
+    }
+}
+
+/// A page's scroll area: the whole page body scrolls, with gutters.
+pub fn page_scroll(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui)) {
+    egui::ScrollArea::vertical()
+        .id_salt(id)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            egui::Frame::NONE
+                .inner_margin(egui::Margin {
+                    left: PAGE_PAD as i8,
+                    right: PAGE_PAD as i8,
+                    top: 32,
+                    bottom: 40,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    add(ui);
+                });
+        });
+}

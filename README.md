@@ -64,7 +64,7 @@ Every shot is the real interface, taken at twice the pixels.
 
 <p align="center">
   <img src="docs/mods.png" alt="Mods" width="100%"><br>
-  <sub><b>Mods</b> — Modrinth and CurseForge, in one search</sub>
+  <sub><b>Mods</b> — Modrinth, searched in the launcher</sub>
 </p>
 
 <br>

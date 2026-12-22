@@ -406,10 +406,6 @@
             <span class="path" id="skinAccount">Local skin file</span>
             <button class="mb" id="skinConnect" type="button">CONNECT</button>
           </div></div>
-          <div class="row"><span>CurseForge API key</span><div style="display:flex; gap:8px; align-items:center;">
-            <span class="path" id="cfKey">Not set</span>
-            <button class="mb" id="cfSet" type="button">SET KEY</button>
-          </div></div>
           <div class="row"><span>Close launcher when the game starts</span><button class="toggle on" id="closeOnPlay" type="button">On</button></div>
         </section>
       </main>
@@ -456,7 +452,6 @@
       ["mod", "Mods"], ["resourcepack", "Resource Packs"],
       ["shader", "Shaders"], ["modpack", "Modpacks"]
     ];
-    const CF_CLASS = { mod: 6, resourcepack: 12, shader: 6, modpack: 4471 };
 
     function tabArt(name) { return TABS[name] || `tabs/${name.toLowerCase()}.png`; }
     function tabPlate(btn, name) {
@@ -486,7 +481,6 @@
     let family = "1.21";
     let draft = null;
     let skin = { source: "local", account: null };
-    let cfKey = "";
     let browse = { source: "modrinth", type: "mod", query: "" };
 
     function inst() { return instances[current]; }
@@ -942,36 +936,18 @@
       status.innerHTML = `<p class="empty">Loading…</p>`;
       box.innerHTML = "";
       const loader = inst().loader.toLowerCase();
-      if (browse.source === "curseforge") {
-        if (!cfKey) {
-          status.innerHTML = `<p class="empty">CurseForge needs an API key. Add it in Settings → CurseForge API key.</p>`;
-          return;
-        }
-        try {
-          const url = `https://api.curseforge.com/v1/mods/search?gameId=432&classId=${CF_CLASS[browse.type]}&searchFilter=${encodeURIComponent(browse.query)}&pageSize=12`;
-          const res = await fetch(url, { headers: { "x-api-key": cfKey } });
-          const json = await res.json();
-          browse.results = (json.data || []).map((m) => ({
-            title: m.name, description: m.summary, icon: m.logo && m.logo.thumbnailUrl, downloads: m.downloadCount
-          }));
-        } catch (err) {
-          status.innerHTML = `<p class="empty">CurseForge blocked the browser call. That API needs a small proxy or a desktop client.</p>`;
-          return;
-        }
-      } else {
-        const facets = [["project_type:" + browse.type]];
-        if (browse.type !== "resourcepack" && browse.type !== "shader" && loader !== "vanilla") facets.push(["categories:" + loader]);
-        try {
-          const url = `https://api.modrinth.com/v2/search?query=${encodeURIComponent(browse.query)}&facets=${encodeURIComponent(JSON.stringify(facets))}&limit=12`;
-          const res = await fetch(url);
-          const json = await res.json();
-          browse.results = (json.hits || []).map((h) => ({
-            title: h.title, description: h.description, icon: h.icon_url, downloads: h.downloads
-          }));
-        } catch (err) {
-          status.innerHTML = `<p class="empty">Modrinth could not be reached. Check the connection and try again.</p>`;
-          return;
-        }
+      const facets = [["project_type:" + browse.type]];
+      if (browse.type !== "resourcepack" && browse.type !== "shader" && loader !== "vanilla") facets.push(["categories:" + loader]);
+      try {
+        const url = `https://api.modrinth.com/v2/search?query=${encodeURIComponent(browse.query)}&facets=${encodeURIComponent(JSON.stringify(facets))}&limit=12`;
+        const res = await fetch(url);
+        const json = await res.json();
+        browse.results = (json.hits || []).map((h) => ({
+          title: h.title, description: h.description, icon: h.icon_url, downloads: h.downloads
+        }));
+      } catch (err) {
+        status.innerHTML = `<p class="empty">Modrinth could not be reached. Check the connection and try again.</p>`;
+        return;
       }
       paintResults();
     }
@@ -1027,7 +1003,6 @@
             <input id="bq" type="text" placeholder="Search for content" aria-label="Search" value="${browse.query}">
             <div class="chips" id="srcTabs">
               <button class="chip${browse.source === "modrinth" ? " active" : ""}" type="button" data-src="modrinth">Modrinth</button>
-              <button class="chip${browse.source === "curseforge" ? " active" : ""}" type="button" data-src="curseforge">CurseForge</button>
             </div>
             <div class="chips" id="typeTabs">
               ${TYPES.map(([key, label]) => `<button class="chip${browse.type === key ? " active" : ""}" type="button" data-type="${key}">${label}</button>`).join("")}
@@ -1083,24 +1058,6 @@
         skin.account = who;
       }
       paintSkin();
-    });
-    document.getElementById("cfSet").addEventListener("click", () => {
-      const mask = openModal({
-        title: "CurseForge API key",
-        body: `<p class="note">Paste the key from console.curseforge.com. It is kept for this session only.</p>
-          <div class="field"><span>API KEY</span><input id="cfInput" type="text" value="${cfKey}" aria-label="API key"></div>`,
-        actions: [
-          { label: "CLEAR", onClick: () => { cfKey = ""; document.getElementById("cfKey").textContent = "Not set"; closeModal(); } },
-          { label: "CANCEL", onClick: closeModal },
-          {
-            label: "SAVE", primary: true, onClick: () => {
-              cfKey = mask.querySelector("#cfInput").value.trim();
-              document.getElementById("cfKey").textContent = cfKey ? "Key saved" : "Not set";
-              closeModal();
-            }
-          }
-        ]
-      });
     });
 
     /* ---------- shell wiring ---------- */

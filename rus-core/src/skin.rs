@@ -257,9 +257,9 @@ fn metadata_json(state: &Shared) -> String {
     json!({
         "meta": {
             "implementationName": "rus-launcher",
-            "implementationVersion": env!("CARGO_PKG_VERSION"),
+            "implementationVersion": crate::VERSION,
             "serverName": "RUS",
-            "links": { "homepage": "https://github.com/obsifox/rus-launcher" },
+            "links": { "homepage": "https://github.com/zhufyer/rus-launcher" },
             "feature.non_email_login": true
         },
         "skinDomains": ["127.0.0.1", "localhost"],
@@ -437,5 +437,31 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<Shared>>) {
         },
         _ => not_found(stream),
     }
-    let _ = query;
+    drop(query);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offline_uuid_matches_vanilla() {
+        // the server-side formula: UUID.nameUUIDFromBytes("OfflinePlayer:Notch")
+        assert_eq!(offline_uuid("Notch"), "b50ad385-829d-3141-a216-7e7d7539ba7f");
+    }
+
+    #[test]
+    fn texture_rejects_bad_shapes() {
+        let mut png = Vec::new();
+        image::RgbaImage::new(64, 64)
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        assert!(texture(&png, "slim").is_some());
+        let mut odd = Vec::new();
+        image::RgbaImage::new(10, 10)
+            .write_to(&mut Cursor::new(&mut odd), image::ImageFormat::Png)
+            .unwrap();
+        assert!(texture(&odd, "default").is_none());
+        assert!(texture(b"nope", "default").is_none());
+    }
 }
