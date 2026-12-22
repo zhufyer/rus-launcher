@@ -259,8 +259,7 @@ impl Modrinth {
     }
 
     pub fn project(&self, id: &str) -> Result<Project> {
-        self.cache
-            .json("modrinth-project", &format!("{API}/project/{}", encode(id)), Duration::from_secs(1800))
+        self.cache.json("modrinth-project", &format!("{API}/project/{}", encode(id)), Duration::from_secs(1800))
     }
 
     pub fn projects(&self, ids: &[String]) -> Result<Vec<Project>> {
@@ -268,11 +267,7 @@ impl Modrinth {
             return Ok(Vec::new());
         }
         let list = serde_json::to_string(ids)?;
-        self.cache.json(
-            "modrinth-project",
-            &format!("{API}/projects?ids={}", encode(&list)),
-            Duration::from_secs(1800),
-        )
+        self.cache.json("modrinth-project", &format!("{API}/projects?ids={}", encode(&list)), Duration::from_secs(1800))
     }
 
     /// Versions of a project, newest first, filtered when filters are given.
@@ -290,8 +285,7 @@ impl Modrinth {
     }
 
     pub fn version(&self, id: &str) -> Result<Version> {
-        self.cache
-            .json("modrinth-versions", &format!("{API}/version/{}", encode(id)), Duration::from_secs(3600))
+        self.cache.json("modrinth-versions", &format!("{API}/version/{}", encode(id)), Duration::from_secs(3600))
     }
 
     pub fn categories(&self) -> Result<Vec<Category>> {
@@ -310,7 +304,12 @@ impl Modrinth {
     }
 
     /// The newest compatible version for each file (by SHA-1).
-    pub fn updates(&self, sha1s: &[String], loaders: &[&str], game_versions: &[&str]) -> Result<BTreeMap<String, Version>> {
+    pub fn updates(
+        &self,
+        sha1s: &[String],
+        loaders: &[&str],
+        game_versions: &[&str],
+    ) -> Result<BTreeMap<String, Version>> {
         if sha1s.is_empty() {
             return Ok(BTreeMap::new());
         }
@@ -349,10 +348,7 @@ pub fn meta_for(version: &Version, project: Option<&Project>, hit: Option<&Hit>,
     let file = version.primary_file();
     ContentMeta {
         project_id: version.project_id.clone(),
-        slug: project
-            .map(|p| p.slug.clone())
-            .or_else(|| hit.map(|h| h.slug.clone()))
-            .unwrap_or_default(),
+        slug: project.map(|p| p.slug.clone()).or_else(|| hit.map(|h| h.slug.clone())).unwrap_or_default(),
         version_id: version.id.clone(),
         version_number: version.version_number.clone(),
         title: project
@@ -379,9 +375,8 @@ fn safe_file_name(name: &str) -> Result<&str> {
 /// Downloads a version's primary file into the instance, checked by SHA-512.
 /// Returns the relative path written.
 pub fn download_version(game_dir: &Path, kind: Kind, version: &Version, progress: Option<&Progress>) -> Result<String> {
-    let file = version
-        .primary_file()
-        .ok_or_else(|| Error::Other(format!("{} has no file to download.", version.name)))?;
+    let file =
+        version.primary_file().ok_or_else(|| Error::Other(format!("{} has no file to download.", version.name)))?;
     let name = safe_file_name(&file.filename)?;
     let rel = format!("{}/{name}", kind.folder());
     let mut item = Download::new(&file.url, game_dir.join(&rel)).size(Some(file.size));
@@ -441,10 +436,7 @@ pub fn required_dependencies(
                 continue;
             }
             queue.push(found.clone());
-            out.push(Planned {
-                version: found,
-                source: ContentSource::Dependency,
-            });
+            out.push(Planned { version: found, source: ContentSource::Dependency });
         }
     }
     Ok(out)
@@ -508,13 +500,7 @@ fn pack_info(index: &PackIndex) -> Result<PackInfo> {
     .iter()
     .find_map(|(key, loader)| index.dependencies.get(*key).map(|v| (*loader, Some(v.clone()))))
     .unwrap_or((Loader::Vanilla, None));
-    Ok(PackInfo {
-        name: index.name.clone(),
-        version: index.version_id.clone(),
-        game_version,
-        loader,
-        loader_version,
-    })
+    Ok(PackInfo { name: index.name.clone(), version: index.version_id.clone(), game_version, loader, loader_version })
 }
 
 /// Reads a `.mrpack` without installing it.
@@ -533,7 +519,12 @@ pub fn read_pack(path: &Path) -> Result<PackInfo> {
 /// Unpacks a `.mrpack` into `game_dir`: every client file (checked by hash),
 /// then `overrides/` and `client-overrides/`. Returns the pack's needs and
 /// the metadata of the files it brought.
-pub fn install_pack(path: &Path, game_dir: &Path, threads: usize, progress: &Progress) -> Result<(PackInfo, BTreeMap<String, ContentMeta>)> {
+pub fn install_pack(
+    path: &Path,
+    game_dir: &Path,
+    threads: usize,
+    progress: &Progress,
+) -> Result<(PackInfo, BTreeMap<String, ContentMeta>)> {
     let file = std::fs::File::open(path).at(path)?;
     let mut zip = zip::ZipArchive::new(file)?;
     let mut text = String::new();
@@ -546,11 +537,7 @@ pub fn install_pack(path: &Path, game_dir: &Path, threads: usize, progress: &Pro
     let mut downloads = Vec::new();
     let mut metas = BTreeMap::new();
     for entry in &index.files {
-        let client = entry
-            .env
-            .as_ref()
-            .and_then(|env| env.get("client"))
-            .is_none_or(|v| v != "unsupported");
+        let client = entry.env.as_ref().and_then(|env| env.get("client")).is_none_or(|v| v != "unsupported");
         if !client {
             continue;
         }
@@ -583,9 +570,7 @@ pub fn install_pack(path: &Path, game_dir: &Path, threads: usize, progress: &Pro
         let mut entry = zip.by_index(i)?;
         progress.add(1);
         let name = entry.name().replace('\\', "/");
-        let rest = name
-            .strip_prefix("overrides/")
-            .or_else(|| name.strip_prefix("client-overrides/"));
+        let rest = name.strip_prefix("overrides/").or_else(|| name.strip_prefix("client-overrides/"));
         let Some(rest) = rest else { continue };
         if rest.is_empty() || entry.is_dir() || rest.contains("..") {
             continue;
@@ -655,7 +640,8 @@ mod tests {
         let url = q.url();
         assert!(url.starts_with("https://api.modrinth.com/v2/search?query=sodium%20extra&facets="));
         let facets = url.split("facets=").nth(1).unwrap().split('&').next().unwrap();
-        let decoded = facets.replace("%5B", "[").replace("%5D", "]").replace("%22", "\"").replace("%3A", ":").replace("%2C", ",");
+        let decoded =
+            facets.replace("%5B", "[").replace("%5D", "]").replace("%22", "\"").replace("%3A", ":").replace("%2C", ",");
         assert_eq!(
             decoded,
             r#"[["project_type:mod"],["categories:fabric"],["versions:1.21.4"],["categories:optimization"]]"#
@@ -688,11 +674,11 @@ mod tests {
 
     #[test]
     fn meta_and_filters() {
-        let v = version("a", "release", vec![Dependency {
-            project_id: Some("P".into()),
-            version_id: None,
-            dependency_type: "optional".into(),
-        }]);
+        let v = version(
+            "a",
+            "release",
+            vec![Dependency { project_id: Some("P".into()), version_id: None, dependency_type: "optional".into() }],
+        );
         let meta = meta_for(&v, None, None, ContentSource::Modrinth);
         assert_eq!(meta.sha1, "s1");
         assert_eq!(meta.version_id, "a");

@@ -60,11 +60,13 @@ pub fn search(app: &mut App, more: bool) {
     } else {
         None
     };
-    let game_version = app
-        .browse
-        .version_filter
-        .clone()
-        .or_else(|| if follow && project_type != "modpack" { inst.as_ref().map(|i| i.game_version.clone()) } else { None });
+    let game_version = app.browse.version_filter.clone().or_else(|| {
+        if follow && project_type != "modpack" {
+            inst.as_ref().map(|i| i.game_version.clone())
+        } else {
+            None
+        }
+    });
     let query = Query {
         text: app.browse.query.trim().to_string(),
         project_type: project_type.into(),
@@ -85,20 +87,32 @@ pub fn search(app: &mut App, more: bool) {
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
-    if !app.browse.searched && !app.services.search.busy() && !app.services.horizon_search.busy() && app.browse.error.is_none() {
+    if !app.browse.searched
+        && !app.services.search.busy()
+        && !app.services.horizon_search.busy()
+        && app.browse.error.is_none()
+    {
         search(app, false);
     }
     let rect = ui.max_rect();
     let side_w = 290.0;
-    let side = Rect::from_min_max(rect.min + Vec2::new(PAGE_PAD, 0.0), Pos2::new(rect.left() + PAGE_PAD + side_w, rect.bottom()));
-    let main = Rect::from_min_max(Pos2::new(side.right() + 32.0, rect.top()), Pos2::new(rect.right() - PAGE_PAD, rect.bottom()));
-    let mut side_ui = ui.new_child(egui::UiBuilder::new().max_rect(side).layout(egui::Layout::top_down(egui::Align::Min)));
+    let side = Rect::from_min_max(
+        rect.min + Vec2::new(PAGE_PAD, 0.0),
+        Pos2::new(rect.left() + PAGE_PAD + side_w, rect.bottom()),
+    );
+    let main = Rect::from_min_max(
+        Pos2::new(side.right() + 32.0, rect.top()),
+        Pos2::new(rect.right() - PAGE_PAD, rect.bottom()),
+    );
+    let mut side_ui =
+        ui.new_child(egui::UiBuilder::new().max_rect(side).layout(egui::Layout::top_down(egui::Align::Min)));
     egui::ScrollArea::vertical().id_salt("browse-side").auto_shrink([false, false]).show(&mut side_ui, |ui| {
         ui.add_space(30.0);
         filters(app, ui);
         ui.add_space(30.0);
     });
-    let mut main_ui = ui.new_child(egui::UiBuilder::new().max_rect(main).layout(egui::Layout::top_down(egui::Align::Min)));
+    let mut main_ui =
+        ui.new_child(egui::UiBuilder::new().max_rect(main).layout(egui::Layout::top_down(egui::Align::Min)));
     egui::ScrollArea::vertical().id_salt("browse-main").auto_shrink([false, false]).show(&mut main_ui, |ui| {
         ui.add_space(30.0);
         ui.set_width(main.width());
@@ -129,21 +143,34 @@ fn filters(app: &mut App, ui: &mut Ui) {
             ui.painter().galley(Pos2::new(r.left() + 16.0, r.center().y - 9.0), g, TEXT_3);
         }
     }
-    icons::paint(ui.painter(), Rect::from_center_size(Pos2::new(r.right() - 20.0, r.center().y), Vec2::splat(14.0)), Icon::ChevronDown, TEXT_3);
+    icons::paint(
+        ui.painter(),
+        Rect::from_center_size(Pos2::new(r.right() - 20.0, r.center().y), Vec2::splat(14.0)),
+        Icon::ChevronDown,
+        TEXT_3,
+    );
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         crate::ui::shell::toggle(app, Popover::BrowseTarget, r);
     }
     ui.add_space(22.0);
     if inst.as_ref().is_some_and(|i| i.loader == Loader::Horizon) {
         widgets::overline_label(ui, "Catalogue");
-        for (source, label, hint) in [(ModSource::Horizon, "Horizon registry", "Reviewed .hmod mods"), (ModSource::Modrinth, "Modrinth", "Java mods Horizon ports")] {
+        for (source, label, hint) in [
+            (ModSource::Horizon, "Horizon registry", "Reviewed .hmod mods"),
+            (ModSource::Modrinth, "Modrinth", "Java mods Horizon ports"),
+        ] {
             if side_row(ui, label, Some(hint), app.browse.horizon_source == source, None) {
                 app.browse.horizon_source = source;
                 search(app, false);
             }
         }
         ui.add_space(16.0);
-        widgets::para(ui, "Horizon reads its own catalogue through its launcher, which checks every file's checksum and signature.", caption(), TEXT_3);
+        widgets::para(
+            ui,
+            "Horizon reads its own catalogue through its launcher, which checks every file's checksum and signature.",
+            caption(),
+            TEXT_3,
+        );
         return;
     }
     widgets::overline_label(ui, "Type");
@@ -157,12 +184,18 @@ fn filters(app: &mut App, ui: &mut Ui) {
     }
     ui.add_space(18.0);
     widgets::overline_label(ui, "Source");
-    side_row(ui, "Modrinth", Some("No key needed"), true, None);
+    side_row(ui, "Modrinth", Some("modrinth.com"), true, None);
     ui.add_space(18.0);
     let project_type = BROWSE_TYPES[app.browse.kind.min(3)].0;
     if project_type == "mod" || project_type == "modpack" {
         widgets::overline_label(ui, "Loader");
-        let current = app.browse.loader.or_else(|| if app.browse.follow_instance { inst.as_ref().map(|i| i.loader).filter(|l| l.runs_java_mods()) } else { None });
+        let current = app.browse.loader.or_else(|| {
+            if app.browse.follow_instance {
+                inst.as_ref().map(|i| i.loader).filter(|l| l.runs_java_mods())
+            } else {
+                None
+            }
+        });
         ui.horizontal_wrapped(|ui| {
             if widgets::toggle_chip(ui, "Any", current.is_none(), None).clicked() {
                 app.browse.loader = None;
@@ -179,7 +212,13 @@ fn filters(app: &mut App, ui: &mut Ui) {
         ui.add_space(18.0);
     }
     widgets::overline_label(ui, "Game version");
-    let current_version = app.browse.version_filter.clone().or_else(|| if app.browse.follow_instance { inst.as_ref().map(|i| i.game_version.clone()) } else { None });
+    let current_version = app.browse.version_filter.clone().or_else(|| {
+        if app.browse.follow_instance {
+            inst.as_ref().map(|i| i.game_version.clone())
+        } else {
+            None
+        }
+    });
     let mut versions: Vec<String> = vec![];
     if let Some(i) = &inst {
         versions.push(i.game_version.clone());
@@ -206,7 +245,8 @@ fn filters(app: &mut App, ui: &mut Ui) {
     });
     ui.add_space(18.0);
     if let Some(categories) = app.services.categories.clone() {
-        let mine: Vec<_> = categories.iter().filter(|c| c.project_type == project_type && c.header == "categories").take(14).collect();
+        let mine: Vec<_> =
+            categories.iter().filter(|c| c.project_type == project_type && c.header == "categories").take(14).collect();
         if !mine.is_empty() {
             widgets::overline_label(ui, "Categories");
             for c in mine {
@@ -214,12 +254,23 @@ fn filters(app: &mut App, ui: &mut Ui) {
                 let (r, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::click());
                 let box_r = Rect::from_min_size(Pos2::new(r.left(), r.center().y - 9.0), Vec2::splat(18.0));
                 ui.painter().rect_filled(box_r, radius(R_XS), if on { ACCENT } else { BG_2 });
-                ui.painter().rect_stroke(box_r, radius(R_XS), line(if on { ACCENT } else { LINE_3 }), StrokeKind::Inside);
+                ui.painter().rect_stroke(
+                    box_r,
+                    radius(R_XS),
+                    line(if on { ACCENT } else { LINE_3 }),
+                    StrokeKind::Inside,
+                );
                 if on {
                     icons::paint(ui.painter(), box_r.shrink(3.0), Icon::Check, egui::Color32::WHITE);
                 }
                 let label = capitalize(&c.name.replace('-', " "));
-                let g = widgets::galley(ui, &label, body(), if response.hovered() { TEXT_1 } else { TEXT_2 }, f32::INFINITY);
+                let g = widgets::galley(
+                    ui,
+                    &label,
+                    body(),
+                    if response.hovered() { TEXT_1 } else { TEXT_2 },
+                    f32::INFINITY,
+                );
                 ui.painter().galley(Pos2::new(box_r.right() + 12.0, r.center().y - g.size().y / 2.0), g, TEXT_2);
                 if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     if on {
@@ -260,7 +311,12 @@ fn side_row(ui: &mut Ui, label: &str, hint: Option<&str>, on: bool, icon: Option
     }
     let mut x = r.left() + 12.0;
     if let Some(icon) = icon {
-        icons::paint(ui.painter(), Rect::from_center_size(Pos2::new(x + 8.0, r.center().y), Vec2::splat(16.0)), icon, if on { TEXT_1 } else { TEXT_3 });
+        icons::paint(
+            ui.painter(),
+            Rect::from_center_size(Pos2::new(x + 8.0, r.center().y), Vec2::splat(16.0)),
+            icon,
+            if on { TEXT_1 } else { TEXT_3 },
+        );
         x += 28.0;
     } else {
         ui.painter().circle_filled(Pos2::new(x + 4.0, r.center().y), 4.0, if on { MODRINTH } else { TEXT_4 });
@@ -315,19 +371,28 @@ fn results(app: &mut App, ui: &mut Ui) {
     let summary = if busy && app.browse.hits.is_empty() {
         "Searching Modrinth…".to_string()
     } else {
-        let for_inst = inst.as_ref().filter(|_| app.browse.follow_instance).map(|i| format!(" · for {} {} {}", i.name, i.game_version, i.loader.label())).unwrap_or_default();
-        let q = if app.browse.query.trim().is_empty() { String::new() } else { format!(" for “{}”", app.browse.query.trim()) };
-        format!("{} {kind_label}{q}{for_inst}", rus_core::modrinth::short_count(app.browse.total as u64))
+        let for_inst = inst
+            .as_ref()
+            .filter(|_| app.browse.follow_instance)
+            .map(|i| format!(" · for {} {} {}", i.name, i.game_version, i.loader.label()))
+            .unwrap_or_default();
+        let q = if app.browse.query.trim().is_empty() {
+            String::new()
+        } else {
+            format!(" for “{}”", app.browse.query.trim())
+        };
+        format!("{} {kind_label} on Modrinth{q}{for_inst}", rus_core::modrinth::short_count(app.browse.total as u64))
     };
-    ui.horizontal(|ui| {
-        widgets::para(ui, &summary, body(), TEXT_2);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            widgets::para(ui, "Modrinth", caption(), TEXT_3);
-        });
-    });
+    widgets::para(ui, &summary, body(), TEXT_2);
     ui.add_space(12.0);
     if let Some(error) = app.browse.error.clone() {
-        if widgets::empty_state(ui, Icon::Globe, "Modrinth could not be reached", &format!("{error} Check your connection and try again."), None) {}
+        let _ = widgets::empty_state(
+            ui,
+            Icon::Globe,
+            "Modrinth could not be reached",
+            &format!("{error} Check your connection and try again."),
+            None,
+        );
         ui.vertical_centered(|ui| {
             if Button::primary("Try again").icon(Icon::Refresh).show(ui).clicked() {
                 app.browse.error = None;
@@ -345,7 +410,13 @@ fn results(app: &mut App, ui: &mut Ui) {
         return;
     }
     if app.browse.searched && app.browse.hits.is_empty() {
-        widgets::empty_state(ui, Icon::Search, "Nothing found", "Try other words, or loosen the filters on the left.", None);
+        widgets::empty_state(
+            ui,
+            Icon::Search,
+            "Nothing found",
+            "Try other words, or loosen the filters on the left.",
+            None,
+        );
         return;
     }
     let hits = app.browse.hits.clone();
@@ -394,7 +465,11 @@ fn result_row(app: &mut App, ui: &mut Ui, hit: &Hit, inst: Option<&Instance>, ki
     let text_w = r.right() - right_w - tx;
     let mut job = egui::text::LayoutJob::default();
     job.append(&hit.title, 0.0, egui::TextFormat { font_id: semibold(17.0), color: TEXT_1, ..Default::default() });
-    job.append(&format!("  by {}", hit.author), 0.0, egui::TextFormat { font_id: small(), color: TEXT_3, ..Default::default() });
+    job.append(
+        &format!("  by {}", hit.author),
+        0.0,
+        egui::TextFormat { font_id: small(), color: TEXT_3, ..Default::default() },
+    );
     job.wrap.max_width = text_w;
     job.wrap.max_rows = 1;
     let g = ui.fonts(|f| f.layout_job(job));
@@ -405,7 +480,11 @@ fn result_row(app: &mut App, ui: &mut Ui, hit: &Hit, inst: Option<&Instance>, ki
     let mut x = tx;
     let y = r.top() + 76.0;
     let date = hit.date_modified.get(0..10).unwrap_or("").to_string();
-    for (ic, text) in [(Icon::Download, rus_core::modrinth::short_count(hit.downloads)), (Icon::Heart, rus_core::modrinth::short_count(hit.follows)), (Icon::Clock, date)] {
+    for (ic, text) in [
+        (Icon::Download, rus_core::modrinth::short_count(hit.downloads)),
+        (Icon::Heart, rus_core::modrinth::short_count(hit.follows)),
+        (Icon::Clock, date),
+    ] {
         icons::paint(ui.painter(), Rect::from_center_size(Pos2::new(x + 6.0, y + 10.0), Vec2::splat(12.0)), ic, TEXT_3);
         let g = widgets::galley(ui, &text, caption(), TEXT_3, f32::INFINITY);
         let w = g.size().x;
@@ -426,7 +505,8 @@ fn result_row(app: &mut App, ui: &mut Ui, hit: &Hit, inst: Option<&Instance>, ki
     let modpack = kind.is_none();
     match (inst, kind) {
         (Some(i), Some(k)) => {
-            let fits = hit.versions.contains(&i.game_version) && (k != Kind::Mods || i.loader.modrinth().is_some_and(|l| hit.categories.iter().any(|c| c == l)));
+            let fits = hit.versions.contains(&i.game_version)
+                && (k != Kind::Mods || i.loader.modrinth().is_some_and(|l| hit.categories.iter().any(|c| c == l)));
             let (txt, color, ic) = if fits {
                 (format!("Works on {} {}", i.game_version, i.loader.label()), SUCCESS, Icon::Check)
             } else {
@@ -435,13 +515,23 @@ fn result_row(app: &mut App, ui: &mut Ui, hit: &Hit, inst: Option<&Instance>, ki
             let g = widgets::galley_line(ui, &txt, caption(), color, right_w - 20.0);
             let gw = g.size().x;
             ui.painter().galley(Pos2::new(ax - gw, r.top() + 22.0), g, color);
-            icons::paint(ui.painter(), Rect::from_center_size(Pos2::new(ax - gw - 10.0, r.top() + 29.0), Vec2::splat(12.0)), ic, color);
+            icons::paint(
+                ui.painter(),
+                Rect::from_center_size(Pos2::new(ax - gw - 10.0, r.top() + 29.0), Vec2::splat(12.0)),
+                ic,
+                color,
+            );
             let installed = i.content.values().any(|m| m.project_id == hit.project_id);
-            let busy = app.services.install_busy(i.id, &hit.project_id) || app.services.planning.as_deref() == Some(hit.project_id.as_str());
+            let busy = app.services.install_busy(i.id, &hit.project_id)
+                || app.services.planning.as_deref() == Some(hit.project_id.as_str());
             let b = if installed {
                 Button::new("Installed").kind(widgets::Kind::Success).icon(Icon::Check).size(Size::Sm).enabled(false)
             } else {
-                Button::primary("Add").icon(Icon::Plus).size(Size::Sm).busy(busy).enabled(i.loader.runs_java_mods() || k != Kind::Mods)
+                Button::primary("Add")
+                    .icon(Icon::Plus)
+                    .size(Size::Sm)
+                    .busy(busy)
+                    .enabled(i.loader.runs_java_mods() || k != Kind::Mods)
             };
             let s = b.measure(ui);
             let br = Rect::from_min_size(Pos2::new(ax - s.x.max(96.0), r.top() + 46.0), Vec2::new(s.x.max(96.0), s.y));
@@ -474,7 +564,13 @@ fn result_row(app: &mut App, ui: &mut Ui, hit: &Hit, inst: Option<&Instance>, ki
 fn horizon_results(app: &mut App, ui: &mut Ui, inst: Option<&Instance>) {
     let Some(inst) = inst else { return };
     if app.services.horizon.installed.is_none() {
-        if widgets::notice(ui, Tone::Info, "Horizon's launcher is not installed yet.", "It comes from Horizon's GitHub releases, signature checked.", Some("Install")) {
+        if widgets::notice(
+            ui,
+            Tone::Info,
+            "Horizon's launcher is not installed yet.",
+            "It comes from Horizon's GitHub releases, signature checked.",
+            Some("Install"),
+        ) {
             services::horizon_install(app);
         }
         return;
@@ -502,7 +598,13 @@ fn horizon_results(app: &mut App, ui: &mut Ui, inst: Option<&Instance>) {
         widgets::card(ui.painter(), r, 0.0);
         let icon = Rect::from_min_size(r.min + Vec2::new(18.0, 18.0), Vec2::splat(60.0));
         crate::ui::paint_project_icon(app, ui, icon, None, &m.title);
-        let g = widgets::galley_line(ui, &format!("{}  by {}", m.title, m.author), semibold(16.0), TEXT_1, r.width() - 300.0);
+        let g = widgets::galley_line(
+            ui,
+            &format!("{}  by {}", m.title, m.author),
+            semibold(16.0),
+            TEXT_1,
+            r.width() - 300.0,
+        );
         ui.painter().galley(Pos2::new(icon.right() + 16.0, r.top() + 18.0), g, TEXT_1);
         let g = widgets::galley_line(ui, &m.summary, body(), TEXT_2, r.width() - 300.0);
         ui.painter().galley(Pos2::new(icon.right() + 16.0, r.top() + 44.0), g, TEXT_2);
@@ -511,7 +613,13 @@ fn horizon_results(app: &mut App, ui: &mut Ui, inst: Option<&Instance>) {
             ui.painter().galley(Pos2::new(icon.right() + 16.0, r.top() + 68.0), g, TEXT_3);
         }
         let b = Rect::from_min_size(Pos2::new(r.right() - 116.0, r.center().y - 15.0), Vec2::new(96.0, 30.0));
-        if Button::primary("Add").icon(Icon::Plus).size(Size::Sm).busy(app.services.horizon_job.busy()).show_at(ui, b, Id::new(("hz-add", m.slug.as_str()))).clicked() {
+        if Button::primary("Add")
+            .icon(Icon::Plus)
+            .size(Size::Sm)
+            .busy(app.services.horizon_job.busy())
+            .show_at(ui, b, Id::new(("hz-add", m.slug.as_str())))
+            .clicked()
+        {
             if let Some(installed) = app.services.horizon.installed.clone() {
                 let (slug, source, name, id) = (m.slug.clone(), app.browse.horizon_source, name.clone(), inst.id);
                 services::start_horizon(app, "Installing", move |p| {

@@ -28,8 +28,7 @@ pub const QUILT_META: &str = "https://meta.quiltmc.org/v3";
 pub const FORGE_MAVEN: &str = "https://maven.minecraftforge.net";
 pub const FORGE_PROMOS: &str = "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json";
 pub const NEOFORGE_MAVEN: &str = "https://maven.neoforged.net/releases";
-pub const NEOFORGE_VERSIONS: &str =
-    "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge";
+pub const NEOFORGE_VERSIONS: &str = "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoaderVersion {
@@ -103,10 +102,7 @@ pub fn versions(loader: Loader, game_version: &str, cache: &Cache) -> Result<Vec
                         .loader
                         .stable
                         .unwrap_or_else(|| !e.loader.version.contains("beta") && !e.loader.version.contains("pre"));
-                    LoaderVersion {
-                        version: e.loader.version,
-                        stable,
-                    }
+                    LoaderVersion { version: e.loader.version, stable }
                 })
                 .collect())
         }
@@ -118,10 +114,7 @@ pub fn versions(loader: Loader, game_version: &str, cache: &Cache) -> Result<Vec
                 .versions
                 .into_iter()
                 .filter(|v| v.starts_with(&prefix))
-                .map(|v| LoaderVersion {
-                    stable: !v.contains("beta") && !v.contains("alpha"),
-                    version: v,
-                })
+                .map(|v| LoaderVersion { stable: !v.contains("beta") && !v.contains("alpha"), version: v })
                 .collect();
             out.reverse();
             Ok(out)
@@ -132,10 +125,7 @@ pub fn versions(loader: Loader, game_version: &str, cache: &Cache) -> Result<Vec
             for key in ["recommended", "latest"] {
                 if let Some(v) = promos.promos.get(&format!("{game_version}-{key}")) {
                     if !out.iter().any(|o: &LoaderVersion| &o.version == v) {
-                        out.push(LoaderVersion {
-                            version: v.clone(),
-                            stable: key == "recommended",
-                        });
+                        out.push(LoaderVersion { version: v.clone(), stable: key == "recommended" });
                     }
                 }
             }
@@ -201,15 +191,17 @@ pub fn install(
             profile.write(&path)?;
             Ok(id)
         }
-        Loader::Forge | Loader::NeoForge => install_forge_like(root, loader, game_version, loader_version, java, progress),
+        Loader::Forge | Loader::NeoForge => {
+            install_forge_like(root, loader, game_version, loader_version, java, progress)
+        }
     }
 }
 
 fn installer_url(loader: Loader, game_version: &str, loader_version: &str) -> String {
     match loader {
-        Loader::NeoForge => format!(
-            "{NEOFORGE_MAVEN}/net/neoforged/neoforge/{loader_version}/neoforge-{loader_version}-installer.jar"
-        ),
+        Loader::NeoForge => {
+            format!("{NEOFORGE_MAVEN}/net/neoforged/neoforge/{loader_version}/neoforge-{loader_version}-installer.jar")
+        }
         _ => {
             let full = format!("{game_version}-{loader_version}");
             // 1.7.10 builds carry the game version twice
@@ -272,11 +264,7 @@ fn install_forge_like(
     let doc: serde_json::Value = serde_json::from_slice(&bytes)?;
     let install = doc.get("install").cloned().unwrap_or_default();
     let mut info: VersionJson = serde_json::from_value(doc.get("versionInfo").cloned().unwrap_or_default())?;
-    let id = install
-        .get("target")
-        .and_then(|v| v.as_str())
-        .map(str::to_string)
-        .unwrap_or_else(|| info.id.clone());
+    let id = install.get("target").and_then(|v| v.as_str()).map(str::to_string).unwrap_or_else(|| info.id.clone());
     info.id = id.clone();
     if info.inherits_from.is_none() {
         info.inherits_from = Some(game_version.to_string());
@@ -291,10 +279,9 @@ fn install_forge_like(
             }
         }
     }
-    if let (Some(path), Some(file)) = (
-        install.get("path").and_then(|v| v.as_str()),
-        install.get("filePath").and_then(|v| v.as_str()),
-    ) {
+    if let (Some(path), Some(file)) =
+        (install.get("path").and_then(|v| v.as_str()), install.get("filePath").and_then(|v| v.as_str()))
+    {
         if let Some(rel) = maven_path(path) {
             let dest = root.libraries().join(rel);
             if !dest.is_file() {
@@ -359,19 +346,14 @@ fn run_installer(java: &Path, installer: &Path, dir: &Path, loader: Loader) -> R
     let mut last = String::new();
     for flag in flags {
         let mut command = std::process::Command::new(java);
-        command
-            .arg("-Djava.awt.headless=true")
-            .arg("-jar")
-            .arg(installer)
-            .arg(flag)
-            .arg(dir)
-            .current_dir(dir);
+        command.arg("-Djava.awt.headless=true").arg("-jar").arg(installer).arg(flag).arg(dir).current_dir(dir);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x0800_0000);
         }
-        let output = command.output().map_err(|e| Error::Other(format!("Could not start Java for the installer ({e}).")))?;
+        let output =
+            command.output().map_err(|e| Error::Other(format!("Could not start Java for the installer ({e}).")))?;
         if output.status.success() {
             return Ok(());
         }

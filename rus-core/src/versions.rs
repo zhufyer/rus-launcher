@@ -15,7 +15,7 @@ pub struct GameVersion {
 impl GameVersion {
     pub fn parse(text: &str) -> Self {
         let text = text.trim();
-        let (numbers, pre) = match text.find(|c: char| c == '-' || c == ' ') {
+        let (numbers, pre) = match text.find(['-', ' ']) {
             Some(i) => (&text[..i], true),
             None => (text, false),
         };
@@ -109,9 +109,7 @@ pub const ART: &[Art] = &[
 /// than every drop get the newest art; older ones the oldest.
 pub fn art_for(version: &str) -> &'static Art {
     let wanted = GameVersion::parse(version);
-    ART.iter()
-        .find(|art| GameVersion::parse(art.version) <= wanted)
-        .unwrap_or_else(|| &ART[ART.len() - 1])
+    ART.iter().find(|art| GameVersion::parse(art.version) <= wanted).unwrap_or_else(|| &ART[ART.len() - 1])
 }
 
 /// The drop's name when this exact version has one ("Cushion"), for titles.

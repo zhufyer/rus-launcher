@@ -29,10 +29,7 @@ fn agent() -> &'static ureq::Agent {
 
 fn map_error(url: &str, error: ureq::Error) -> Error {
     match error {
-        ureq::Error::StatusCode(status) => Error::Http {
-            url: url.to_string(),
-            status,
-        },
+        ureq::Error::StatusCode(status) => Error::Http { url: url.to_string(), status },
         other => Error::Offline(other.to_string()),
     }
 }
@@ -50,10 +47,7 @@ pub fn get_with(url: &str, headers: &[(&str, &str)]) -> Result<ureq::http::Respo
     let response = request.call().map_err(|e| map_error(url, e))?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
-        return Err(Error::Http {
-            url: url.to_string(),
-            status,
-        });
+        return Err(Error::Http { url: url.to_string(), status });
     }
     Ok(response)
 }
@@ -111,10 +105,7 @@ pub fn post_json<T: DeserializeOwned>(url: &str, body: &serde_json::Value) -> Re
         .map_err(|e| map_error(url, e))?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
-        return Err(Error::Http {
-            url: url.to_string(),
-            status,
-        });
+        return Err(Error::Http { url: url.to_string(), status });
     }
     let mut out = Vec::new();
     response
@@ -128,10 +119,7 @@ pub fn post_json<T: DeserializeOwned>(url: &str, body: &serde_json::Value) -> Re
 
 /// "api.modrinth.com" out of a URL, for messages.
 pub fn host(url: &str) -> &str {
-    url.split("//")
-        .nth(1)
-        .and_then(|rest| rest.split('/').next())
-        .unwrap_or(url)
+    url.split("//").nth(1).and_then(|rest| rest.split('/').next()).unwrap_or(url)
 }
 
 /// Percent-encodes a query value.
@@ -139,9 +127,7 @@ pub fn encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         match byte {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char)
-            }
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
             _ => out.push_str(&format!("%{byte:02X}")),
         }
     }
@@ -159,12 +145,7 @@ pub struct Download {
 
 impl Download {
     pub fn new(url: impl Into<String>, path: impl Into<PathBuf>) -> Self {
-        Self {
-            url: url.into(),
-            path: path.into(),
-            hash: None,
-            size: None,
-        }
+        Self { url: url.into(), path: path.into(), hash: None, size: None }
     }
 
     pub fn sha1(mut self, sha1: Option<&str>) -> Self {
@@ -216,10 +197,8 @@ fn download_once(item: &Download, progress: Option<&Progress>) -> Result<()> {
     let response = get(&item.url)?;
     let parent = item.path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent).at(parent)?;
-    let part = item.path.with_extension(format!(
-        "{}.part",
-        item.path.extension().and_then(|e| e.to_str()).unwrap_or("dl")
-    ));
+    let part =
+        item.path.with_extension(format!("{}.part", item.path.extension().and_then(|e| e.to_str()).unwrap_or("dl")));
     let mut file = std::fs::File::create(&part).at(&part)?;
     let mut reader = response.into_body().into_reader();
     let mut buffer = vec![0u8; 1 << 16];
@@ -229,9 +208,7 @@ fn download_once(item: &Download, progress: Option<&Progress>) -> Result<()> {
             if let Some(p) = progress {
                 p.check()?;
             }
-            let read = reader
-                .read(&mut buffer)
-                .map_err(|e| Error::Offline(format!("download broke off: {e}")))?;
+            let read = reader.read(&mut buffer).map_err(|e| Error::Offline(format!("download broke off: {e}")))?;
             if read == 0 {
                 break;
             }
@@ -279,9 +256,7 @@ fn download_once(item: &Download, progress: Option<&Progress>) -> Result<()> {
 }
 
 fn file_label(path: &Path) -> String {
-    path.file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| path.display().to_string())
+    path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.display().to_string())
 }
 
 /// Brings down every item that is not already on disk, `threads` at a time.
@@ -294,11 +269,7 @@ pub fn download_all(items: &[Download], threads: usize, progress: &Progress) -> 
         return Ok(());
     }
     let by_bytes = missing.iter().all(|d| d.size.is_some());
-    let total = if by_bytes {
-        missing.iter().map(|d| d.size.unwrap_or(0)).sum()
-    } else {
-        missing.len() as u64
-    };
+    let total = if by_bytes { missing.iter().map(|d| d.size.unwrap_or(0)).sum() } else { missing.len() as u64 };
     progress.set_total(total);
     progress.set_done(0);
     let next = AtomicUsize::new(0);
@@ -364,9 +335,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("x.jar");
         std::fs::write(&path, b"abc").unwrap();
-        let good = Download::new("http://x", &path)
-            .sha1(Some("a9993e364706816aba3e25717850c26c9cd0d89d"))
-            .size(Some(3));
+        let good =
+            Download::new("http://x", &path).sha1(Some("a9993e364706816aba3e25717850c26c9cd0d89d")).size(Some(3));
         assert!(good.satisfied());
         let bad = Download::new("http://x", &path).sha1(Some("00"));
         assert!(!bad.satisfied());

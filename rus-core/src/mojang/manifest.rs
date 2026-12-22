@@ -50,8 +50,7 @@ impl Manifest {
     }
 
     pub fn entry(&self, id: &str) -> Result<&ManifestEntry> {
-        self.find(id)
-            .ok_or_else(|| Error::Other(format!("Minecraft {id} is not in Mojang's version list.")))
+        self.find(id).ok_or_else(|| Error::Other(format!("Minecraft {id} is not in Mojang's version list.")))
     }
 
     /// Releases only, newest first (the manifest's own order).

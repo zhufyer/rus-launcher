@@ -14,3 +14,4 @@ install/scene.png
 __pycache__/
 gate-install/assets/scene.png
 rus-launcher/target/
+/target/

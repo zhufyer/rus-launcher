@@ -243,9 +243,8 @@ pub fn prepare(options: &Options, progress: &Progress) -> Result<Prepared> {
     // the vanilla jar first: Forge's installer reads it
     if let Some(client) = vanilla.downloads.as_ref().and_then(|d| d.get("client")) {
         let jar = root.version_jar(&instance.game_version);
-        let item = Download::new(client.url.clone().unwrap_or_default(), &jar)
-            .sha1(client.sha1.as_deref())
-            .size(client.size);
+        let item =
+            Download::new(client.url.clone().unwrap_or_default(), &jar).sha1(client.sha1.as_deref()).size(client.size);
         if !item.satisfied() {
             progress.set_stage(format!("Downloading Minecraft {}", instance.game_version), client.size.unwrap_or(0));
             crate::http::download(&item, Some(progress))?;
@@ -274,7 +273,14 @@ pub fn prepare(options: &Options, progress: &Progress) -> Result<Prepared> {
             progress.set_stage("Downloading libraries", 0);
             crate::http::download_all(&libs, options.threads, progress)?;
         }
-        crate::loaders::install(root, instance.loader, &instance.game_version, &loader_version, &runtime.path, progress)?
+        crate::loaders::install(
+            root,
+            instance.loader,
+            &instance.game_version,
+            &loader_version,
+            &runtime.path,
+            progress,
+        )?
     };
     progress.check()?;
 
@@ -325,11 +331,8 @@ pub fn prepare(options: &Options, progress: &Progress) -> Result<Prepared> {
 
     // natives
     let natives_dir = root.natives(&profile_id);
-    let natives: Vec<(PathBuf, Vec<String>)> = libraries
-        .iter()
-        .filter(|l| l.native)
-        .map(|l| (l.path.clone(), l.exclude.clone()))
-        .collect();
+    let natives: Vec<(PathBuf, Vec<String>)> =
+        libraries.iter().filter(|l| l.native).map(|l| (l.path.clone(), l.exclude.clone())).collect();
     if !natives.is_empty() {
         progress.set_stage("Unpacking natives", natives.len() as u64);
         extract_natives(&natives, &natives_dir)?;
@@ -339,10 +342,7 @@ pub fn prepare(options: &Options, progress: &Progress) -> Result<Prepared> {
 
     // assets
     let assets_dir = root.assets();
-    let index_ref = profile
-        .asset_index
-        .clone()
-        .ok_or_else(|| Error::Other("This version names no assets.".into()))?;
+    let index_ref = profile.asset_index.clone().ok_or_else(|| Error::Other("This version names no assets.".into()))?;
     progress.set_stage("Checking assets", 0);
     let index = AssetIndex::ensure(&assets_dir, &index_ref)?;
     progress.set_stage("Downloading assets", 0);
@@ -354,9 +354,7 @@ pub fn prepare(options: &Options, progress: &Progress) -> Result<Prepared> {
     let mut logging_arg = None;
     if let Some(client) = profile.logging.as_ref().and_then(|l| l.client.as_ref()) {
         let path = assets_dir.join("log_configs").join(&client.file.id);
-        let item = Download::new(&client.file.url, &path)
-            .sha1(client.file.sha1.as_deref())
-            .size(client.file.size);
+        let item = Download::new(&client.file.url, &path).sha1(client.file.sha1.as_deref()).size(client.file.size);
         if !item.satisfied() {
             // a missing log config is not worth refusing to play over
             let _ = crate::http::download(&item, None);
@@ -368,11 +366,8 @@ pub fn prepare(options: &Options, progress: &Progress) -> Result<Prepared> {
 
     progress.set_stage("Starting", 0);
     let separator = os.classpath_separator();
-    let mut classpath: Vec<String> = libraries
-        .iter()
-        .filter(|l| !l.native)
-        .map(|l| l.path.to_string_lossy().to_string())
-        .collect();
+    let mut classpath: Vec<String> =
+        libraries.iter().filter(|l| !l.native).map(|l| l.path.to_string_lossy().to_string()).collect();
     classpath.push(client_jar.to_string_lossy().to_string());
 
     let account = &options.account;
@@ -431,13 +426,7 @@ pub fn prepare(options: &Options, progress: &Progress) -> Result<Prepared> {
         let _ = crate::servers::sync_servers_dat(&game_dir, &instance.servers);
     }
 
-    Ok(Prepared {
-        java: runtime.path,
-        java_major: java_major.max(runtime.major),
-        args,
-        game_dir,
-        profile_id,
-    })
+    Ok(Prepared { java: runtime.path, java_major: java_major.max(runtime.major), args, game_dir, profile_id })
 }
 
 /// What the running game left behind when it stopped.
@@ -476,18 +465,13 @@ impl GameProcess {
     /// Starts any game command (Java, or Horizon's launcher) with its output
     /// captured into `<log_dir>/logs/rus-launcher.log` and the tail buffer.
     pub fn spawn_command(mut command: Command, log_dir: &Path) -> Result<GameProcess> {
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x0800_0000);
         }
-        let mut child = command
-            .spawn()
-            .map_err(|e| Error::Other(format!("The game would not start ({e}).")))?;
+        let mut child = command.spawn().map_err(|e| Error::Other(format!("The game would not start ({e}).")))?;
         let log = Arc::new(Mutex::new(VecDeque::with_capacity(LOG_LINES)));
         let log_file = log_dir.join("logs").join("rus-launcher.log");
         let _ = std::fs::create_dir_all(log_dir.join("logs"));
@@ -498,12 +482,7 @@ impl GameProcess {
         if let Some(err) = child.stderr.take() {
             pump(err, log.clone(), file);
         }
-        Ok(GameProcess {
-            child: Arc::new(Mutex::new(child)),
-            started: Instant::now(),
-            log,
-            exit: None,
-        })
+        Ok(GameProcess { child: Arc::new(Mutex::new(child)), started: Instant::now(), log, exit: None })
     }
 
     /// `Some` once the game has stopped.
@@ -513,11 +492,7 @@ impl GameProcess {
             if let Some(status) = status {
                 let code = status.code();
                 let tail = if matches!(code, Some(c) if c != 0) { self.tail(30) } else { Vec::new() };
-                self.exit = Some(Exit {
-                    code,
-                    seconds: self.started.elapsed().as_secs(),
-                    tail,
-                });
+                self.exit = Some(Exit { code, seconds: self.started.elapsed().as_secs(), tail });
             }
         }
         self.exit.as_ref()
@@ -538,10 +513,7 @@ impl GameProcess {
     }
 
     pub fn tail(&self, lines: usize) -> Vec<String> {
-        self.log
-            .lock()
-            .map(|log| log.iter().rev().take(lines).rev().cloned().collect())
-            .unwrap_or_default()
+        self.log.lock().map(|log| log.iter().rev().take(lines).rev().cloned().collect()).unwrap_or_default()
     }
 }
 

@@ -267,10 +267,13 @@ mod tests {
     #[test]
     fn round_trip() {
         let tag = Tag::Compound(vec![
-            ("servers".into(), Tag::List(vec![Tag::Compound(vec![
-                ("name".into(), Tag::String("Hypixel".into())),
-                ("ip".into(), Tag::String("mc.hypixel.net".into())),
-            ])])),
+            (
+                "servers".into(),
+                Tag::List(vec![Tag::Compound(vec![
+                    ("name".into(), Tag::String("Hypixel".into())),
+                    ("ip".into(), Tag::String("mc.hypixel.net".into())),
+                ])]),
+            ),
             ("n".into(), Tag::Long(-5)),
             ("f".into(), Tag::Float(1.5)),
             ("a".into(), Tag::IntArray(vec![1, 2])),

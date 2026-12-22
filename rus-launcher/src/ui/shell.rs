@@ -20,7 +20,6 @@ pub enum Popover {
     LibrarySort,
     BrowseSort,
     BrowseTarget,
-    InstanceMore(u64),
 }
 
 /// Draws the splash; returns true while it covers everything.
@@ -40,12 +39,10 @@ pub fn splash(app: &mut App, ctx: &Context) -> bool {
         if let Some(mark) = app.textures.bundled("brand/mark.png") {
             let size = 84.0 + 6.0 * fade_in;
             let r = Rect::from_center_size(rect.center() - Vec2::new(0.0, 36.0), Vec2::splat(size));
-            ui.painter().add(egui::epaint::Shadow {
-                offset: [0, 0],
-                blur: 60,
-                spread: 0,
-                color: alpha(ACCENT, 0.35 * a),
-            }.as_shape(r.shrink(18.0), radius(R_XL)));
+            ui.painter().add(
+                egui::epaint::Shadow { offset: [0, 0], blur: 60, spread: 0, color: alpha(ACCENT, 0.35 * a) }
+                    .as_shape(r.shrink(18.0), radius(R_XL)),
+            );
             egui::Image::new((mark.id(), r.size())).tint(alpha(Color32::WHITE, a)).paint_at(ui, r);
         }
         let g = widgets::galley_spaced(ui, "RUS LAUNCHER", semibold(15.0), alpha(TEXT_1, a), f32::INFINITY, 4.0);
@@ -60,41 +57,40 @@ pub fn splash(app: &mut App, ctx: &Context) -> bool {
 }
 
 pub fn frame(app: &mut App, ctx: &Context) {
-    egui::CentralPanel::default()
-        .frame(egui::Frame::NONE.fill(BG_1))
-        .show(ctx, |ui| {
-            let full = ui.max_rect();
-            let top = Rect::from_min_size(full.min, Vec2::new(full.width(), TOPBAR_H));
-            let dock = Rect::from_min_max(Pos2::new(full.left(), top.bottom()), Pos2::new(full.left() + DOCK_W, full.bottom()));
-            let bar = Rect::from_min_max(Pos2::new(dock.right(), full.bottom() - PLAYBAR_H), full.max);
-            let main = Rect::from_min_max(Pos2::new(dock.right(), top.bottom()), Pos2::new(full.right(), bar.top()));
+    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(BG_1)).show(ctx, |ui| {
+        let full = ui.max_rect();
+        let top = Rect::from_min_size(full.min, Vec2::new(full.width(), TOPBAR_H));
+        let dock =
+            Rect::from_min_max(Pos2::new(full.left(), top.bottom()), Pos2::new(full.left() + DOCK_W, full.bottom()));
+        let bar = Rect::from_min_max(Pos2::new(dock.right(), full.bottom() - PLAYBAR_H), full.max);
+        let main = Rect::from_min_max(Pos2::new(dock.right(), top.bottom()), Pos2::new(full.right(), bar.top()));
 
-            // the page
-            let since = (app.now() - app.page_since) as f32;
-            let enter = ease_out((since / D_PAGE).min(1.0));
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(main)
-                    .layout(egui::Layout::top_down(egui::Align::Min))
-                    .id_salt(app.page.key()),
-            );
-            child.set_clip_rect(main);
-            if enter < 1.0 {
-                child.set_opacity(enter);
-                child.ctx().request_repaint();
-            }
-            match app.page {
-                Page::Home => crate::ui::home::show(app, &mut child),
-                Page::Library => crate::ui::library::show(app, &mut child),
-                Page::Browse => crate::ui::browse::show(app, &mut child),
-                Page::Instance(id) => crate::ui::instance::show(app, &mut child, id),
-                Page::Settings(section) => crate::ui::settings::show(app, &mut child, section),
-            }
+        // the page
+        let since = (app.now() - app.page_since) as f32;
+        let enter = ease_out((since / D_PAGE).min(1.0));
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(main)
+                .layout(egui::Layout::top_down(egui::Align::Min))
+                .id_salt(app.page.key()),
+        );
+        child.set_clip_rect(main);
+        if enter < 1.0 {
+            child.set_opacity(enter);
+            child.ctx().request_repaint();
+        }
+        match app.page {
+            Page::Home => crate::ui::home::show(app, &mut child),
+            Page::Library => crate::ui::library::show(app, &mut child),
+            Page::Browse => crate::ui::browse::show(app, &mut child),
+            Page::Instance(id) => crate::ui::instance::show(app, &mut child, id),
+            Page::Settings(section) => crate::ui::settings::show(app, &mut child, section),
+        }
 
-            top_bar(app, ui, top);
-            dock_column(app, ui, dock);
-            play_bar(app, ui, bar);
-        });
+        top_bar(app, ui, top);
+        dock_column(app, ui, dock);
+        play_bar(app, ui, bar);
+    });
     popovers(app, ctx);
 }
 
@@ -126,7 +122,11 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     painter.galley(Pos2::new(rect.left() + 58.0, rect.center().y + 2.0), g, TEXT_3);
 
     // nav
-    let items = [(Page::Home, "HOME", Icon::Home), (Page::Library, "LIBRARY", Icon::Library), (Page::Browse, "BROWSE", Icon::Compass)];
+    let items = [
+        (Page::Home, "HOME", Icon::Home),
+        (Page::Library, "LIBRARY", Icon::Library),
+        (Page::Browse, "BROWSE", Icon::Compass),
+    ];
     let mut x = rect.left() + 230.0;
     for (page, label, icon) in items {
         let active = match (app.page, page) {
@@ -139,7 +139,12 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
         let response = ui.interact(cell, Id::new(("nav", label)), Sense::click());
         let hover = ui.ctx().animate_bool_with_time(response.id.with("h"), response.hovered(), D_FAST);
         let color = if active { TEXT_1 } else { mix(TEXT_3, TEXT_2, hover) };
-        icons::paint(&painter, Rect::from_center_size(Pos2::new(x + 8.0, rect.center().y), Vec2::splat(16.0)), icon, color);
+        icons::paint(
+            &painter,
+            Rect::from_center_size(Pos2::new(x + 8.0, rect.center().y), Vec2::splat(16.0)),
+            icon,
+            color,
+        );
         let g = widgets::galley_spaced(ui, label, semibold(13.5), color, f32::INFINITY, 1.6);
         painter.galley(Pos2::new(x + 26.0, rect.center().y - g.size().y / 2.0), g, color);
         let underline = ui.ctx().animate_bool_with_time(Id::new(("nav-u", label)), active, D_BASE);
@@ -166,7 +171,12 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     if hovered {
         painter.rect_filled(close, radius(R_SM), alpha(DANGER, 0.85));
     }
-    icons::paint(&painter, Rect::from_center_size(close.center(), Vec2::splat(14.0)), Icon::Close, if hovered { Color32::WHITE } else { TEXT_3 });
+    icons::paint(
+        &painter,
+        Rect::from_center_size(close.center(), Vec2::splat(14.0)),
+        Icon::Close,
+        if hovered { Color32::WHITE } else { TEXT_3 },
+    );
     if r.clicked() {
         if app.running_any() {
             app.open_modal(Modal::QuitWhileRunning);
@@ -183,7 +193,10 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true));
     }
     right -= 50.0;
-    painter.line_segment([Pos2::new(right + 6.0, rect.top() + 16.0), Pos2::new(right + 6.0, rect.bottom() - 16.0)], line(LINE_2));
+    painter.line_segment(
+        [Pos2::new(right + 6.0, rect.top() + 16.0), Pos2::new(right + 6.0, rect.bottom() - 16.0)],
+        line(LINE_2),
+    );
 
     // profile chip
     let name = app
@@ -202,17 +215,27 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     let chip_w = 36.0 + 10.0 + sub_w.max(name_w) + 28.0;
     let chip = Rect::from_min_size(Pos2::new(right - chip_w - 6.0, rect.center().y - 20.0), Vec2::new(chip_w, 40.0));
     let r = ui.interact(chip, Id::new("profile-chip"), Sense::click());
-    let hover = ui.ctx().animate_bool_with_time(r.id.with("h"), r.hovered() || app.popover == Some(Popover::Profile), D_FAST);
+    let hover =
+        ui.ctx().animate_bool_with_time(r.id.with("h"), r.hovered() || app.popover == Some(Popover::Profile), D_FAST);
     painter.rect_filled(chip, radius(R_MD), alpha(BG_4, hover));
     let face = Rect::from_min_size(Pos2::new(chip.left() + 4.0, chip.top() + 4.0), Vec2::splat(32.0));
     crate::ui::paint_face(app, ui, face);
-    painter.circle_filled(face.right_bottom() - Vec2::splat(2.0), 4.0, if app.services.skin_server.is_some() { SUCCESS } else { TEXT_4 });
-    painter.circle_stroke(face.right_bottom() - Vec2::splat(2.0), 4.0, Stroke::new(2.0, BG_0));
+    painter.circle_filled(
+        face.right_bottom() - Vec2::splat(2.0),
+        4.0,
+        if app.services.skin_server.is_some() { SUCCESS } else { TEXT_4 },
+    );
+    painter.circle_stroke(face.right_bottom() - Vec2::splat(2.0), 4.0, Stroke::new(2.0_f32, BG_0));
     let g = widgets::galley(ui, &name, semibold(13.5), TEXT_1, f32::INFINITY);
     painter.galley(Pos2::new(face.right() + 10.0, chip.top() + 4.0), g, TEXT_1);
     let g = widgets::galley(ui, &sub, regular(11.5), TEXT_3, f32::INFINITY);
     painter.galley(Pos2::new(face.right() + 10.0, chip.top() + 22.0), g, TEXT_3);
-    icons::paint(&painter, Rect::from_center_size(Pos2::new(chip.right() - 14.0, chip.center().y), Vec2::splat(14.0)), Icon::ChevronDown, TEXT_3);
+    icons::paint(
+        &painter,
+        Rect::from_center_size(Pos2::new(chip.right() - 14.0, chip.center().y), Vec2::splat(14.0)),
+        Icon::ChevronDown,
+        TEXT_3,
+    );
     if r.clicked() {
         app.popover = if app.popover == Some(Popover::Profile) { None } else { Some(Popover::Profile) };
     }
@@ -229,10 +252,11 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     right -= 42.0;
     let bell = Rect::from_center_size(Pos2::new(right - 18.0, rect.center().y), Vec2::splat(36.0));
     let r = ui.interact(bell, Id::new("top-bell"), Sense::click());
-    let r = widgets::icon_button_at(ui, bell, r, Icon::Bell, "Notifications", app.popover == Some(Popover::Notifications));
+    let r =
+        widgets::icon_button_at(ui, bell, r, Icon::Bell, "Notifications", app.popover == Some(Popover::Notifications));
     if app.unread {
         painter.circle_filled(bell.center() + Vec2::new(7.0, -8.0), 4.0, ACCENT);
-        painter.circle_stroke(bell.center() + Vec2::new(7.0, -8.0), 4.0, Stroke::new(2.0, BG_0));
+        painter.circle_stroke(bell.center() + Vec2::new(7.0, -8.0), 4.0, Stroke::new(2.0_f32, BG_0));
     }
     if r.clicked() {
         app.popover = if app.popover == Some(Popover::Notifications) { None } else { Some(Popover::Notifications) };
@@ -247,12 +271,26 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     let hover = ui.ctx().animate_bool_with_time(r.id.with("h"), r.hovered(), D_FAST);
     painter.rect_filled(search, radius(R_SM + 2), BG_2);
     painter.rect_stroke(search, radius(R_SM + 2), line(mix(LINE_2, LINE_3, hover)), StrokeKind::Inside);
-    icons::paint(&painter, Rect::from_center_size(Pos2::new(search.left() + 20.0, search.center().y), Vec2::splat(15.0)), Icon::Search, TEXT_3);
+    icons::paint(
+        &painter,
+        Rect::from_center_size(Pos2::new(search.left() + 20.0, search.center().y), Vec2::splat(15.0)),
+        Icon::Search,
+        TEXT_3,
+    );
     let kbd = widgets::galley(ui, "Ctrl K", caption(), TEXT_3, f32::INFINITY);
-    let pill = Rect::from_min_size(Pos2::new(search.right() - kbd.size().x - 20.0, search.center().y - 10.0), Vec2::new(kbd.size().x + 12.0, 20.0));
+    let pill = Rect::from_min_size(
+        Pos2::new(search.right() - kbd.size().x - 20.0, search.center().y - 10.0),
+        Vec2::new(kbd.size().x + 12.0, 20.0),
+    );
     painter.rect_stroke(pill, radius(R_XS), line(LINE_3), StrokeKind::Inside);
     painter.galley(pill.center() - kbd.size() / 2.0, kbd, TEXT_3);
-    let hint = widgets::galley_line(ui, "Search instances, mods, settings…", small(), TEXT_3, pill.left() - search.left() - 46.0);
+    let hint = widgets::galley_line(
+        ui,
+        "Search instances, mods, settings…",
+        small(),
+        TEXT_3,
+        pill.left() - search.left() - 46.0,
+    );
     painter.galley(Pos2::new(search.left() + 36.0, search.center().y - hint.size().y / 2.0), hint, TEXT_3);
     if r.on_hover_cursor(egui::CursorIcon::Text).clicked() {
         app.palette = Some(crate::ui::palette::Palette::new(app.now()));
@@ -278,18 +316,24 @@ fn dock_column(app: &mut App, ui: &mut Ui, rect: Rect) {
         let draw = cell.expand(hover * 1.5);
         crate::ui::paint_instance_thumb(app, ui, draw, &instance, R_MD);
         if selected {
-            painter.rect_stroke(draw.expand(3.0), radius(R_MD + 3), Stroke::new(2.0, ACCENT), StrokeKind::Outside);
-            painter.rect_filled(Rect::from_min_size(Pos2::new(rect.left(), cell.top() + 12.0), Vec2::new(3.0, 24.0)), radius(2), ACCENT);
+            painter.rect_stroke(draw.expand(3.0), radius(R_MD + 3), Stroke::new(2.0_f32, ACCENT), StrokeKind::Outside);
+            painter.rect_filled(
+                Rect::from_min_size(Pos2::new(rect.left(), cell.top() + 12.0), Vec2::new(3.0, 24.0)),
+                radius(2),
+                ACCENT,
+            );
         } else {
             painter.rect_stroke(draw, radius(R_MD), line(LINE_2), StrokeKind::Inside);
         }
         if matches!(app.session(id), Some(Session::Running { .. })) {
             painter.circle_filled(cell.right_bottom() - Vec2::splat(2.0), 5.0, SUCCESS);
-            painter.circle_stroke(cell.right_bottom() - Vec2::splat(2.0), 5.0, Stroke::new(2.0, BG_0));
+            painter.circle_stroke(cell.right_bottom() - Vec2::splat(2.0), 5.0, Stroke::new(2.0_f32, BG_0));
         }
-        let response = response
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(format!("{}  ·  {}", instance.name, instance.subtitle()));
+        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(format!(
+            "{}  ·  {}",
+            instance.name,
+            instance.subtitle()
+        ));
         if response.clicked() {
             app.select(id);
             app.go(Page::Instance(id));
@@ -300,14 +344,22 @@ fn dock_column(app: &mut App, ui: &mut Ui, rect: Rect) {
         y += 60.0;
     }
     if !app.state.pins.is_empty() {
-        painter.line_segment([Pos2::new(rect.left() + 22.0, y + 4.0), Pos2::new(rect.right() - 22.0, y + 4.0)], line(LINE_2));
+        painter.line_segment(
+            [Pos2::new(rect.left() + 22.0, y + 4.0), Pos2::new(rect.right() - 22.0, y + 4.0)],
+            line(LINE_2),
+        );
         y += 16.0;
     }
     let add = Rect::from_center_size(Pos2::new(rect.center().x, y + 24.0), Vec2::splat(48.0));
     let response = ui.interact(add, Id::new("dock-add"), Sense::click());
     let hover = ui.ctx().animate_bool_with_time(response.id.with("h"), response.hovered(), D_FAST);
     dashed_rect(&painter, add, mix(LINE_3, alpha(ACCENT, 0.7), hover));
-    icons::paint(&painter, Rect::from_center_size(add.center(), Vec2::splat(18.0)), Icon::Plus, mix(TEXT_3, TEXT_1, hover));
+    icons::paint(
+        &painter,
+        Rect::from_center_size(add.center(), Vec2::splat(18.0)),
+        Icon::Plus,
+        mix(TEXT_3, TEXT_1, hover),
+    );
     if response.on_hover_text("New instance").clicked() {
         app.open_modal(Modal::new_instance(app));
     }
@@ -326,7 +378,12 @@ pub fn dashed_rect(painter: &egui::Painter, rect: Rect, color: Color32) {
     let dash = 5.0;
     let gap = 4.0;
     let mut segments = Vec::new();
-    for (a, b) in [(r.left_top(), r.right_top()), (r.right_top(), r.right_bottom()), (r.right_bottom(), r.left_bottom()), (r.left_bottom(), r.left_top())] {
+    for (a, b) in [
+        (r.left_top(), r.right_top()),
+        (r.right_top(), r.right_bottom()),
+        (r.right_bottom(), r.left_bottom()),
+        (r.left_bottom(), r.left_top()),
+    ] {
         let len = (b - a).length();
         let dir = (b - a) / len;
         let mut t = 6.0;
@@ -337,7 +394,7 @@ pub fn dashed_rect(painter: &egui::Painter, rect: Rect, color: Color32) {
         }
     }
     for s in segments {
-        painter.line_segment(s, Stroke::new(1.2, color));
+        painter.line_segment(s, Stroke::new(1.2_f32, color));
     }
 }
 
@@ -379,25 +436,34 @@ pub fn play_button(app: &mut App, ui: &mut Ui, rect: Rect, id: Option<u64>, key:
     let (label, icon, top, bottom, glow) = match state {
         PlayState::Play => ("PLAY", Icon::Play, GRAD_TOP, GRAD_BOTTOM, ACCENT),
         PlayState::Install => ("INSTALL", Icon::Download, GRAD_TOP, GRAD_BOTTOM, ACCENT),
-        PlayState::Launching(_) => ("LAUNCHING", Icon::Play, mix(GRAD_TOP, BG_4, 0.55), mix(GRAD_BOTTOM, BG_4, 0.55), ACCENT),
-        PlayState::Running if hover > 0.5 => ("STOP", Icon::Stop, Color32::from_rgb(0x3a, 0x3f, 0x49), Color32::from_rgb(0x2a, 0x2e, 0x36), DANGER),
-        PlayState::Running => ("RUNNING", Icon::Play, Color32::from_rgb(0x2c, 0xb8, 0x72), Color32::from_rgb(0x1f, 0x8f, 0x57), SUCCESS),
-        PlayState::Failed => ("FIX IT", Icon::Wrench, Color32::from_rgb(0xf6, 0xb4, 0x45), Color32::from_rgb(0xd8, 0x8f, 0x1f), WARNING),
+        PlayState::Launching(_) => {
+            ("LAUNCHING", Icon::Play, mix(GRAD_TOP, BG_4, 0.55), mix(GRAD_BOTTOM, BG_4, 0.55), ACCENT)
+        }
+        PlayState::Running if hover > 0.5 => {
+            ("STOP", Icon::Stop, Color32::from_rgb(0x3a, 0x3f, 0x49), Color32::from_rgb(0x2a, 0x2e, 0x36), DANGER)
+        }
+        PlayState::Running => {
+            ("RUNNING", Icon::Play, Color32::from_rgb(0x2c, 0xb8, 0x72), Color32::from_rgb(0x1f, 0x8f, 0x57), SUCCESS)
+        }
+        PlayState::Failed => {
+            ("FIX IT", Icon::Wrench, Color32::from_rgb(0xf6, 0xb4, 0x45), Color32::from_rgb(0xd8, 0x8f, 0x1f), WARNING)
+        }
         PlayState::None => ("NEW", Icon::Plus, BG_4, BG_3, ACCENT),
     };
-    painter.add(egui::epaint::Shadow {
-        offset: [0, 10],
-        blur: 34,
-        spread: 0,
-        color: alpha(glow, 0.22 + 0.2 * hover),
-    }.as_shape(rect, r));
+    painter.add(
+        egui::epaint::Shadow { offset: [0, 10], blur: 34, spread: 0, color: alpha(glow, 0.22 + 0.2 * hover) }
+            .as_shape(rect, r),
+    );
     widgets::gradient_rect(&painter, rect, r, mix(top, Color32::WHITE, 0.08 * hover), bottom);
     painter.rect_stroke(rect, r, line(alpha(Color32::WHITE, 0.12)), StrokeKind::Inside);
     // sheen sweep on hover
     if hover > 0.05 && matches!(state, PlayState::Play | PlayState::Install) {
         let phase = ((time * 0.9) % 1.4) as f32 / 1.4;
         let x = rect.left() - 60.0 + (rect.width() + 120.0) * phase;
-        let sheen = Rect::from_min_max(Pos2::new(x.max(rect.left()), rect.top()), Pos2::new((x + 40.0).min(rect.right()), rect.bottom()));
+        let sheen = Rect::from_min_max(
+            Pos2::new(x.max(rect.left()), rect.top()),
+            Pos2::new((x + 40.0).min(rect.right()), rect.bottom()),
+        );
         if sheen.width() > 1.0 {
             painter.rect_filled(sheen, radius(2), alpha(Color32::WHITE, 0.10 * hover));
         }
@@ -408,14 +474,27 @@ pub fn play_button(app: &mut App, ui: &mut Ui, rect: Rect, id: Option<u64>, key:
     let content = 18.0 + 10.0 + g.size().x;
     let x = rect.center().x - content / 2.0;
     if matches!(state, PlayState::Launching(_)) {
-        widgets::spinner(&painter, Rect::from_center_size(Pos2::new(x + 9.0, rect.center().y), Vec2::splat(18.0)), Color32::WHITE, time);
+        widgets::spinner(
+            &painter,
+            Rect::from_center_size(Pos2::new(x + 9.0, rect.center().y), Vec2::splat(18.0)),
+            Color32::WHITE,
+            time,
+        );
         ui.ctx().request_repaint();
     } else {
-        icons::paint(&painter, Rect::from_center_size(Pos2::new(x + 9.0, rect.center().y), Vec2::splat(17.0)), icon, Color32::WHITE);
+        icons::paint(
+            &painter,
+            Rect::from_center_size(Pos2::new(x + 9.0, rect.center().y), Vec2::splat(17.0)),
+            icon,
+            Color32::WHITE,
+        );
     }
     painter.galley(Pos2::new(x + 28.0, rect.center().y - g.size().y / 2.0), g, Color32::WHITE);
     if let PlayState::Launching(fraction) = state {
-        let bar = Rect::from_min_max(Pos2::new(rect.left() + 10.0, rect.bottom() - 5.0), Pos2::new(rect.right() - 10.0, rect.bottom() - 3.0));
+        let bar = Rect::from_min_max(
+            Pos2::new(rect.left() + 10.0, rect.bottom() - 5.0),
+            Pos2::new(rect.right() - 10.0, rect.bottom() - 3.0),
+        );
         widgets::progress(&painter, bar, fraction, Color32::WHITE, time);
     }
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -452,14 +531,15 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
         PlayState::Failed => alpha(WARNING, 0.6),
         _ => LINE_2,
     };
-    painter.line_segment([rect.left_top(), rect.right_top()], Stroke::new(1.0, hair));
+    painter.line_segment([rect.left_top(), rect.right_top()], Stroke::new(1.0_f32, hair));
 
     let Some(id) = selected else {
         let g = widgets::galley(ui, "No instance yet", title(), TEXT_1, f32::INFINITY);
         painter.galley(Pos2::new(rect.left() + 28.0, rect.center().y - 18.0), g, TEXT_1);
         let g = widgets::galley(ui, "Create one to start playing.", small(), TEXT_3, f32::INFINITY);
         painter.galley(Pos2::new(rect.left() + 28.0, rect.center().y + 2.0), g, TEXT_3);
-        let button = Rect::from_min_size(Pos2::new(rect.right() - 252.0, rect.center().y - 29.0), Vec2::new(232.0, 58.0));
+        let button =
+            Rect::from_min_size(Pos2::new(rect.right() - 252.0, rect.center().y - 29.0), Vec2::new(232.0, 58.0));
         play_button(app, ui, button, None, "bar");
         return;
     };
@@ -485,11 +565,22 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     painter.galley(Pos2::new(tx + w + 15.0, sub_y), g, TEXT_3);
     let switcher = Rect::from_center_size(Pos2::new(tx + 228.0, rect.center().y), Vec2::splat(30.0));
     let r = ui.interact(switcher, Id::new("bar-switcher"), Sense::click());
-    let r = widgets::icon_button_at(ui, switcher, r, Icon::ChevronUp, "Switch instance", app.popover == Some(Popover::Switcher));
+    let r = widgets::icon_button_at(
+        ui,
+        switcher,
+        r,
+        Icon::ChevronUp,
+        "Switch instance",
+        app.popover == Some(Popover::Switcher),
+    );
     if r.clicked() {
         app.popover = if app.popover == Some(Popover::Switcher) { None } else { Some(Popover::Switcher) };
     }
-    let name_click = ui.interact(Rect::from_min_max(thumb.min, Pos2::new(switcher.left() - 4.0, thumb.bottom())), Id::new("bar-open"), Sense::click());
+    let name_click = ui.interact(
+        Rect::from_min_max(thumb.min, Pos2::new(switcher.left() - 4.0, thumb.bottom())),
+        Id::new("bar-open"),
+        Sense::click(),
+    );
     if name_click.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         app.go(Page::Instance(id));
     }
@@ -510,12 +601,17 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
                 let g = widgets::galley(ui, &format!("{:.0}%", f * 100.0), semibold(13.0), TEXT_2, f32::INFINITY);
                 painter.galley(Pos2::new(middle_right - g.size().x, rect.center().y - 21.0), g, TEXT_2);
             }
-            let bar = Rect::from_min_max(Pos2::new(mx, rect.center().y), Pos2::new(middle_right, rect.center().y + 4.0));
+            let bar =
+                Rect::from_min_max(Pos2::new(mx, rect.center().y), Pos2::new(middle_right, rect.center().y + 4.0));
             widgets::progress(&painter, bar, fraction, ACCENT, ui.input(|i| i.time));
             let info = if !detail.is_empty() {
                 detail
             } else if job.progress.total() > 1_000_000 {
-                format!("{} of {}", widgets::bytes_label(job.progress.done()), widgets::bytes_label(job.progress.total()))
+                format!(
+                    "{} of {}",
+                    widgets::bytes_label(job.progress.done()),
+                    widgets::bytes_label(job.progress.total())
+                )
             } else {
                 String::new()
             };
@@ -529,14 +625,35 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
             let secs = (rus_core::now() - started).max(0) as u64;
             painter.circle_filled(Pos2::new(mx + 5.0, rect.center().y - 10.0), 4.5, SUCCESS);
             let pulse = ((ui.input(|i| i.time) * 2.0).sin() as f32 + 1.0) / 2.0;
-            painter.circle_stroke(Pos2::new(mx + 5.0, rect.center().y - 10.0), 4.5 + 4.0 * pulse, Stroke::new(1.0, alpha(SUCCESS, 0.5 * (1.0 - pulse))));
-            let g = widgets::galley(ui, &format!("Playing  ·  {}", widgets::clock(secs)), semibold(14.0), TEXT_1, f32::INFINITY);
+            painter.circle_stroke(
+                Pos2::new(mx + 5.0, rect.center().y - 10.0),
+                4.5 + 4.0 * pulse,
+                Stroke::new(1.0_f32, alpha(SUCCESS, 0.5 * (1.0 - pulse))),
+            );
+            let g = widgets::galley(
+                ui,
+                &format!("Playing  ·  {}", widgets::clock(secs)),
+                semibold(14.0),
+                TEXT_1,
+                f32::INFINITY,
+            );
             painter.galley(Pos2::new(mx + 18.0, rect.center().y - 19.0), g, TEXT_1);
-            let g = widgets::galley(ui, "The launcher keeps your skin service running while you play.", caption(), TEXT_3, f32::INFINITY);
+            let g = widgets::galley(
+                ui,
+                "The launcher keeps your skin service running while you play.",
+                caption(),
+                TEXT_3,
+                f32::INFINITY,
+            );
             painter.galley(Pos2::new(mx, rect.center().y + 6.0), g, TEXT_3);
         }
         Some(Session::Failed { message, .. }) => {
-            icons::paint(&painter, Rect::from_center_size(Pos2::new(mx + 8.0, rect.center().y - 10.0), Vec2::splat(16.0)), Icon::Warning, WARNING);
+            icons::paint(
+                &painter,
+                Rect::from_center_size(Pos2::new(mx + 8.0, rect.center().y - 10.0), Vec2::splat(16.0)),
+                Icon::Warning,
+                WARNING,
+            );
             let g = widgets::galley(ui, "Launch failed", semibold(14.0), WARNING, f32::INFINITY);
             painter.galley(Pos2::new(mx + 24.0, rect.center().y - 19.0), g, WARNING);
             let g = widgets::galley_line(ui, message, caption(), TEXT_2, middle_right - mx);
@@ -564,7 +681,12 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
                 if x > middle_right - 60.0 {
                     break;
                 }
-                icons::paint(&painter, Rect::from_center_size(Pos2::new(x + 7.0, rect.center().y), Vec2::splat(14.0)), icon, TEXT_3);
+                icons::paint(
+                    &painter,
+                    Rect::from_center_size(Pos2::new(x + 7.0, rect.center().y), Vec2::splat(14.0)),
+                    icon,
+                    TEXT_3,
+                );
                 let g = widgets::galley(ui, &text, small(), TEXT_3, f32::INFINITY);
                 let gs = g.size();
                 painter.galley(Pos2::new(x + 20.0, rect.center().y - gs.y / 2.0), g, TEXT_3);
@@ -608,7 +730,14 @@ pub fn toggle(app: &mut App, which: Popover, anchor: Rect) {
 }
 
 /// A popover under its button; a press anywhere else closes it.
-pub fn anchored(app: &mut App, ctx: &Context, which: Popover, align_right: bool, width: f32, add: impl FnOnce(&mut App, &mut Ui)) {
+pub fn anchored(
+    app: &mut App,
+    ctx: &Context,
+    which: Popover,
+    align_right: bool,
+    width: f32,
+    add: impl FnOnce(&mut App, &mut Ui),
+) {
     if app.popover != Some(which) {
         return;
     }
@@ -665,7 +794,9 @@ fn popovers(app: &mut App, ctx: &Context) {
         && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| !area.response.rect.contains(p));
     if clicked_outside && app.popover == Some(which) {
         // the button that opened it toggles it itself
-        let on_trigger = ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| p.y < TOPBAR_H || p.y > screen.bottom() - PLAYBAR_H);
+        let on_trigger = ctx
+            .input(|i| i.pointer.interact_pos())
+            .is_some_and(|p| p.y < TOPBAR_H || p.y > screen.bottom() - PLAYBAR_H);
         if !on_trigger {
             app.popover = None;
         }
@@ -766,7 +897,12 @@ fn switcher(app: &mut App, ui: &mut Ui) {
             let g = widgets::galley(ui, &instance.subtitle(), caption(), TEXT_3, f32::INFINITY);
             ui.painter().galley(Pos2::new(thumb.right() + 12.0, rect.top() + 28.0), g, TEXT_3);
             if selected {
-                icons::paint(ui.painter(), Rect::from_center_size(Pos2::new(rect.right() - 18.0, rect.center().y), Vec2::splat(14.0)), Icon::Check, ACCENT);
+                icons::paint(
+                    ui.painter(),
+                    Rect::from_center_size(Pos2::new(rect.right() - 18.0, rect.center().y), Vec2::splat(14.0)),
+                    Icon::Check,
+                    ACCENT,
+                );
             }
             if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 app.select(instance.id);

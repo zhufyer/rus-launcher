@@ -16,12 +16,8 @@ pub enum SkinSource {
 }
 
 impl SkinSource {
-    pub const ALL: [SkinSource; 4] = [
-        SkinSource::Local,
-        SkinSource::Microsoft,
-        SkinSource::TLauncher,
-        SkinSource::ElyBy,
-    ];
+    pub const ALL: [SkinSource; 4] =
+        [SkinSource::Local, SkinSource::Microsoft, SkinSource::TLauncher, SkinSource::ElyBy];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -92,12 +88,8 @@ pub enum LibrarySort {
 }
 
 impl LibrarySort {
-    pub const ALL: [LibrarySort; 4] = [
-        LibrarySort::LastPlayed,
-        LibrarySort::Name,
-        LibrarySort::Version,
-        LibrarySort::Created,
-    ];
+    pub const ALL: [LibrarySort; 4] =
+        [LibrarySort::LastPlayed, LibrarySort::Name, LibrarySort::Version, LibrarySort::Created];
     pub fn label(self) -> &'static str {
         match self {
             LibrarySort::LastPlayed => "Last played",

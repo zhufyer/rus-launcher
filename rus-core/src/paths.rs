@@ -130,9 +130,7 @@ pub fn safe_dir_name(name: &str) -> String {
     while out.ends_with('.') || out.ends_with(' ') {
         out.pop();
     }
-    let reserved = [
-        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "LPT1", "LPT2", "LPT3",
-    ];
+    let reserved = ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "LPT1", "LPT2", "LPT3"];
     if out.is_empty() || reserved.contains(&out.to_ascii_uppercase().as_str()) {
         out = format!("instance-{}", out.len());
     }
@@ -160,10 +158,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension(format!(
-        "{}.tmp",
-        path.extension().and_then(|e| e.to_str()).unwrap_or("part")
-    ));
+    let tmp = path.with_extension(format!("{}.tmp", path.extension().and_then(|e| e.to_str()).unwrap_or("part")));
     std::fs::write(&tmp, bytes)?;
     match std::fs::rename(&tmp, path) {
         Ok(()) => Ok(()),
@@ -201,11 +196,7 @@ pub fn open(target: &str) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer")
-            .arg(target)
-            .creation_flags(0x0800_0000)
-            .spawn()
-            .map(|_| ())
+        std::process::Command::new("explorer").arg(target).creation_flags(0x0800_0000).spawn().map(|_| ())
     }
     #[cfg(target_os = "macos")]
     {

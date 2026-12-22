@@ -57,11 +57,7 @@ pub fn paint_cover(ui: &Ui, rect: Rect, texture: &TextureHandle, r: CornerRadius
     uw /= zoom.max(1.0);
     uh /= zoom.max(1.0);
     let uv = Rect::from_center_size(Pos2::new(0.5, 0.5), Vec2::new(uw, uh));
-    egui::Image::new((texture.id(), rect.size()))
-        .uv(uv)
-        .corner_radius(r)
-        .tint(tint)
-        .paint_at(ui, rect);
+    egui::Image::new((texture.id(), rect.size())).uv(uv).corner_radius(r).tint(tint).paint_at(ui, rect);
 }
 
 /// Horizon's card art: drawn, not bundled, so nothing of Horizon's branding is copied.
@@ -72,10 +68,18 @@ pub fn paint_horizon_art(ui: &Ui, rect: Rect, r: CornerRadius) {
     let glow = Color32::from_rgb(0xff, 0x9a, 0x5a);
     painter.rect_filled(rect, r, sky_top);
     let horizon_y = rect.top() + rect.height() * 0.62;
-    widgets::vertical_fade(&painter, Rect::from_min_max(rect.min, Pos2::new(rect.right(), horizon_y)), sky_top, sky_mid);
     widgets::vertical_fade(
         &painter,
-        Rect::from_min_max(Pos2::new(rect.left(), horizon_y - rect.height() * 0.18), Pos2::new(rect.right(), horizon_y)),
+        Rect::from_min_max(rect.min, Pos2::new(rect.right(), horizon_y)),
+        sky_top,
+        sky_mid,
+    );
+    widgets::vertical_fade(
+        &painter,
+        Rect::from_min_max(
+            Pos2::new(rect.left(), horizon_y - rect.height() * 0.18),
+            Pos2::new(rect.right(), horizon_y),
+        ),
         alpha(glow, 0.0),
         alpha(glow, 0.55),
     );
@@ -89,11 +93,20 @@ pub fn paint_horizon_art(ui: &Ui, rect: Rect, r: CornerRadius) {
     let mut i = 0u32;
     while x < rect.right() {
         let h = (((i * 7919) % 13) as f32 / 13.0) * rect.height() * 0.08 + rect.height() * 0.02;
-        painter.rect_filled(Rect::from_min_max(Pos2::new(x, horizon_y - h), Pos2::new((x + step).min(rect.right()), rect.bottom())), CornerRadius::ZERO, ground);
+        painter.rect_filled(
+            Rect::from_min_max(Pos2::new(x, horizon_y - h), Pos2::new((x + step).min(rect.right()), rect.bottom())),
+            CornerRadius::ZERO,
+            ground,
+        );
         x += step;
         i += 1;
     }
-    widgets::vertical_fade(&painter, Rect::from_min_max(Pos2::new(rect.left(), horizon_y), rect.max), alpha(ground, 0.0), alpha(BG_0, 0.6));
+    widgets::vertical_fade(
+        &painter,
+        Rect::from_min_max(Pos2::new(rect.left(), horizon_y), rect.max),
+        alpha(ground, 0.0),
+        alpha(BG_0, 0.6),
+    );
 }
 
 /// The card picture of an instance, with a skeleton until it loads.
@@ -137,7 +150,8 @@ pub fn paint_project_icon(app: &mut App, ui: &Ui, rect: Rect, url: Option<&str>,
     ];
     let base = palette[(hash as usize) % palette.len()];
     widgets::gradient_rect(ui.painter(), rect, r, mix(base, Color32::WHITE, 0.15), mix(base, Color32::BLACK, 0.25));
-    let initial: String = title.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into());
+    let initial: String =
+        title.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into());
     let g = widgets::galley(ui, &initial, semibold(rect.height() * 0.42), Color32::WHITE, f32::INFINITY);
     ui.painter().galley(rect.center() - g.size() / 2.0, g, Color32::WHITE);
 }
@@ -152,11 +166,31 @@ pub fn paint_face(app: &mut App, ui: &Ui, rect: Rect) {
     painter.rect_filled(rect, radius(R_SM), Color32::from_rgb(0x6b, 0x4a, 0x32));
     let unit = rect.width() / 8.0;
     let skin = Color32::from_rgb(0xb7, 0x83, 0x6b);
-    painter.rect_filled(Rect::from_min_size(rect.min + Vec2::new(0.0, unit * 2.0), Vec2::new(rect.width(), unit * 6.0)), radius(R_SM), skin);
-    painter.rect_filled(Rect::from_min_size(rect.min + Vec2::new(unit, unit * 4.0), Vec2::splat(unit)), CornerRadius::ZERO, Color32::WHITE);
-    painter.rect_filled(Rect::from_min_size(rect.min + Vec2::new(unit * 2.0, unit * 4.0), Vec2::splat(unit)), CornerRadius::ZERO, Color32::from_rgb(0x52, 0x3d, 0x89));
-    painter.rect_filled(Rect::from_min_size(rect.min + Vec2::new(unit * 5.0, unit * 4.0), Vec2::splat(unit)), CornerRadius::ZERO, Color32::from_rgb(0x52, 0x3d, 0x89));
-    painter.rect_filled(Rect::from_min_size(rect.min + Vec2::new(unit * 6.0, unit * 4.0), Vec2::splat(unit)), CornerRadius::ZERO, Color32::WHITE);
+    painter.rect_filled(
+        Rect::from_min_size(rect.min + Vec2::new(0.0, unit * 2.0), Vec2::new(rect.width(), unit * 6.0)),
+        radius(R_SM),
+        skin,
+    );
+    painter.rect_filled(
+        Rect::from_min_size(rect.min + Vec2::new(unit, unit * 4.0), Vec2::splat(unit)),
+        CornerRadius::ZERO,
+        Color32::WHITE,
+    );
+    painter.rect_filled(
+        Rect::from_min_size(rect.min + Vec2::new(unit * 2.0, unit * 4.0), Vec2::splat(unit)),
+        CornerRadius::ZERO,
+        Color32::from_rgb(0x52, 0x3d, 0x89),
+    );
+    painter.rect_filled(
+        Rect::from_min_size(rect.min + Vec2::new(unit * 5.0, unit * 4.0), Vec2::splat(unit)),
+        CornerRadius::ZERO,
+        Color32::from_rgb(0x52, 0x3d, 0x89),
+    );
+    painter.rect_filled(
+        Rect::from_min_size(rect.min + Vec2::new(unit * 6.0, unit * 4.0), Vec2::splat(unit)),
+        CornerRadius::ZERO,
+        Color32::WHITE,
+    );
 }
 
 /// Builds (once) and returns one of the skin views.
@@ -167,22 +201,22 @@ pub fn skin_texture(app: &mut App, key: &str) -> Option<TextureHandle> {
     let skin = app.services.skin.clone()?;
     let views = crate::textures::skin_views(&skin.bytes, skin.model == "slim")?;
     let ctx = app.ctx.clone();
-    app.textures.put(&ctx, "skin:face", views.face, true);
-    app.textures.put(&ctx, "skin:front", views.front, true);
-    app.textures.put(&ctx, "skin:back", views.back, true);
+    let _ = app.textures.put(&ctx, "skin:face", views.face, true);
+    let _ = app.textures.put(&ctx, "skin:front", views.front, true);
+    let _ = app.textures.put(&ctx, "skin:back", views.back, true);
     app.textures.get(key)
 }
 
 /// "26.3 · Fabric · 4 mods"
 pub fn instance_line(app: &App, instance: &Instance) -> String {
-    let mods = app
-        .instance_ui
-        .scans
-        .get(&(instance.id, rus_core::content::Kind::Mods))
-        .map(|v| v.len())
-        .unwrap_or(0);
+    let mods = app.instance_ui.scans.get(&(instance.id, rus_core::content::Kind::Mods)).map(|v| v.len()).unwrap_or(0);
     if instance.loader.runs_java_mods() {
-        format!("{} · {} · {mods} mod{}", instance.game_version, instance.loader.label(), if mods == 1 { "" } else { "s" })
+        format!(
+            "{} · {} · {mods} mod{}",
+            instance.game_version,
+            instance.loader.label(),
+            if mods == 1 { "" } else { "s" }
+        )
     } else {
         format!("{} · {}", instance.game_version, instance.loader.label())
     }
@@ -190,20 +224,12 @@ pub fn instance_line(app: &App, instance: &Instance) -> String {
 
 /// A page's scroll area: the whole page body scrolls, with gutters.
 pub fn page_scroll(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui)) {
-    egui::ScrollArea::vertical()
-        .id_salt(id)
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            egui::Frame::NONE
-                .inner_margin(egui::Margin {
-                    left: PAGE_PAD as i8,
-                    right: PAGE_PAD as i8,
-                    top: 32,
-                    bottom: 40,
-                })
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    add(ui);
-                });
-        });
+    egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, |ui| {
+        egui::Frame::NONE
+            .inner_margin(egui::Margin { left: PAGE_PAD as i8, right: PAGE_PAD as i8, top: 32, bottom: 40 })
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                add(ui);
+            });
+    });
 }

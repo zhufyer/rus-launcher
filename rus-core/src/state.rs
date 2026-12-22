@@ -79,11 +79,7 @@ impl State {
     pub fn parse(text: &str) -> Result<State> {
         let value: Value = serde_json::from_str(text)?;
         let format = value.get("format").and_then(Value::as_u64).unwrap_or(1);
-        let mut state = if format >= 2 {
-            serde_json::from_value::<State>(value)?
-        } else {
-            migrate_v1(&value)?
-        };
+        let mut state = if format >= 2 { serde_json::from_value::<State>(value)? } else { migrate_v1(&value)? };
         state.repair();
         Ok(state)
     }
@@ -155,10 +151,7 @@ impl State {
         if !taken(base) {
             return base.to_string();
         }
-        (2..)
-            .map(|n| format!("{base} {n}"))
-            .find(|n| !taken(n))
-            .unwrap_or_else(|| base.to_string())
+        (2..).map(|n| format!("{base} {n}")).find(|n| !taken(n)).unwrap_or_else(|| base.to_string())
     }
 
     /// Adds an instance and creates its folder. Returns its id.
@@ -181,10 +174,7 @@ impl State {
 
     /// Copies an instance, folder and all. Returns the copy's id.
     pub fn duplicate(&mut self, root: &GameRoot, id: u64) -> Result<u64> {
-        let source = self
-            .instance(id)
-            .cloned()
-            .ok_or_else(|| Error::Other("That instance is gone.".into()))?;
+        let source = self.instance(id).cloned().ok_or_else(|| Error::Other("That instance is gone.".into()))?;
         let name = self.unique_name(&format!("{} copy", source.name));
         let folder = paths::unique_child(&root.instances(), &paths::safe_dir_name(&name));
         copy_dir(&source.path(root), &folder)?;
@@ -193,10 +183,7 @@ impl State {
         let mut copy = source;
         copy.id = new_id;
         copy.name = name.clone();
-        copy.dir = folder
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or(name.clone());
+        copy.dir = folder.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(name.clone());
         copy.created = crate::now();
         copy.last_played = None;
         copy.play_secs = 0;
@@ -228,10 +215,7 @@ impl State {
         if wanted.is_empty() {
             return false;
         }
-        let taken = self
-            .instances
-            .iter()
-            .any(|i| i.id != id && i.name.eq_ignore_ascii_case(wanted));
+        let taken = self.instances.iter().any(|i| i.id != id && i.name.eq_ignore_ascii_case(wanted));
         if taken {
             return false;
         }
@@ -270,19 +254,14 @@ fn text(value: &Value, key: &str) -> Option<String> {
 
 /// Rus Launcher 0.4.x state -> format 2.
 fn migrate_v1(value: &Value) -> Result<State> {
-    let mut state = State {
-        migrated_from: Some(1),
-        ..State::default()
-    };
+    let mut state = State { migrated_from: Some(1), ..State::default() };
     let items = value.get("instances").and_then(Value::as_array).cloned().unwrap_or_default();
     let mut used_dirs: Vec<String> = Vec::new();
     for item in &items {
         let id = item.get("id").and_then(Value::as_u64).unwrap_or(0);
         let name = text(item, "name").unwrap_or_else(|| "Instance".into());
         let version = text(item, "version").unwrap_or_else(|| "26.3".into());
-        let loader = text(item, "loader")
-            .and_then(|l| Loader::parse(&l))
-            .unwrap_or_default();
+        let loader = text(item, "loader").and_then(|l| Loader::parse(&l)).unwrap_or_default();
         let mut dir = paths::safe_dir_name(&name);
         let mut n = 2;
         while used_dirs.contains(&dir) {
@@ -296,11 +275,7 @@ fn migrate_v1(value: &Value) -> Result<State> {
         }
         instance.cover = match text(item, "image") {
             Some(image) if image.starts_with("posters/") => Cover::Poster(
-                image
-                    .trim_start_matches("posters/")
-                    .trim_end_matches(".jpg")
-                    .trim_end_matches(".png")
-                    .to_string(),
+                image.trim_start_matches("posters/").trim_end_matches(".jpg").trim_end_matches(".png").to_string(),
             ),
             Some(image) if !image.is_empty() => Cover::Custom(image),
             _ => Cover::Version,
@@ -309,11 +284,7 @@ fn migrate_v1(value: &Value) -> Result<State> {
         for (key, kind) in [("mods", "mod"), ("resourcepacks", "resourcepack"), ("shaderpacks", "shader")] {
             for entry in item.get(key).and_then(Value::as_array).cloned().unwrap_or_default() {
                 let pending = match entry.as_str() {
-                    Some(name) => Pending {
-                        kind: kind.into(),
-                        title: name.to_string(),
-                        ..Pending::default()
-                    },
+                    Some(name) => Pending { kind: kind.into(), title: name.to_string(), ..Pending::default() },
                     None => Pending {
                         kind: kind.into(),
                         title: text(&entry, "name").unwrap_or_else(|| "Item".into()),

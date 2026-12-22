@@ -66,7 +66,7 @@ pub fn asset_name() -> &'static str {
     } else if cfg!(target_os = "macos") {
         "rus-launcher-macos-aarch64.dmg"
     } else {
-        "rus-launcher-x86_64.AppImage"
+        "rus-launcher-linux-x86_64"
     }
 }
 
@@ -95,11 +95,7 @@ fn parse_release(release: GhRelease) -> Option<Release> {
         name: a.name.clone(),
         url: a.browser_download_url.clone(),
         size: a.size,
-        sha256: a
-            .digest
-            .as_deref()
-            .and_then(|d| d.strip_prefix("sha256:"))
-            .map(str::to_string),
+        sha256: a.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).map(str::to_string),
     });
     let notes = release
         .body
@@ -184,10 +180,7 @@ fn swap_and_start(staged: &Path, target: &Path) -> Result<()> {
     std::fs::rename(staged, target).at(target)?;
     let mut command = std::process::Command::new(target);
     command.args(std::env::args_os().skip(1));
-    command
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| Error::Other(format!("The new build did not start ({e}).")))
+    command.spawn().map(|_| ()).map_err(|e| Error::Other(format!("The new build did not start ({e}).")))
 }
 
 #[cfg(windows)]

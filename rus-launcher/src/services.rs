@@ -23,28 +23,15 @@ use crate::widgets::Tone;
 
 /// What a play button is doing for an instance.
 pub enum Session {
-    Preparing {
-        job: Job<Launchable>,
-        join: Join,
-    },
-    Running {
-        game: GameProcess,
-        started: i64,
-    },
-    Failed {
-        message: String,
-        java_major: Option<u32>,
-    },
+    Preparing { job: Job<Launchable> },
+    Running { game: GameProcess, started: i64 },
+    Failed { message: String, java_major: Option<u32> },
 }
 
 /// What preparation produced: a command line to start.
 pub enum Launchable {
     Java(launch::Prepared),
-    Horizon {
-        command: std::process::Command,
-        log_dir: PathBuf,
-        version: Option<String>,
-    },
+    Horizon { command: std::process::Command, log_dir: PathBuf, version: Option<String> },
 }
 
 /// Something installed into an instance by a finished job.
@@ -92,7 +79,6 @@ pub struct UpdateFound {
 #[derive(Default)]
 pub struct HorizonState {
     pub installed: Option<horizon::Installed>,
-    pub latest: Option<horizon::LauncherRelease>,
     pub accounts: Option<Vec<horizon::Account>>,
     pub versions: Option<Vec<horizon::GameVersion>>,
     pub mods: HashMap<u64, Vec<horizon::HorizonMod>>,
@@ -119,7 +105,6 @@ pub enum HorizonOutcome {
     Installed(horizon::Installed),
     Accounts(Vec<horizon::Account>, Vec<horizon::GameVersion>),
     Mods(u64, Vec<horizon::HorizonMod>),
-    Done(String),
 }
 
 pub struct Services {
@@ -217,8 +202,7 @@ impl Services {
         let c = cache.clone();
         self.manifest_job.start(self.w(), move |_| Manifest::fetch(&c));
         let c = cache.clone();
-        self.categories_job
-            .start(self.w(), move |_| Modrinth::new(c).categories());
+        self.categories_job.start(self.w(), move |_| Modrinth::new(c).categories());
         if state.settings.check_updates && std::env::var_os("RUS_NO_UPDATE_CHECK").is_none() {
             self.release_job.start(self.w(), |_| rus_core::updater::latest());
         }
@@ -230,7 +214,10 @@ impl Services {
         let skin = &state.settings.skin;
         if skin.source == rus_core::settings::SkinSource::Local {
             if !skin.local_path.is_empty() {
-                match rus_core::skins::from_file(&rus_core::paths::expand(&skin.local_path), skin.account.as_deref().unwrap_or("Player")) {
+                match rus_core::skins::from_file(
+                    &rus_core::paths::expand(&skin.local_path),
+                    skin.account.as_deref().unwrap_or("Player"),
+                ) {
                     Ok(found) => self.wear(found, data_dir),
                     Err(error) => self.skin_status = (error.to_string(), Tone::Warning),
                 }
@@ -264,11 +251,7 @@ impl Services {
             None => {
                 self.skin_server = rus_core::skin::Server::start(
                     data_dir,
-                    rus_core::skin::Profile {
-                        name: skin.name.clone(),
-                        uuid: skin.uuid.clone(),
-                        skin: Some(worn),
-                    },
+                    rus_core::skin::Profile { name: skin.name.clone(), uuid: skin.uuid.clone(), skin: Some(worn) },
                 );
             }
         }
@@ -371,21 +354,14 @@ fn account(app: &App) -> (Account, Vec<String>) {
         };
         return (account, args);
     }
-    let name = app
-        .state
-        .settings
-        .skin
-        .account
-        .clone()
-        .filter(|n| !n.trim().is_empty())
-        .unwrap_or_else(|| {
-            let nick = app.state.settings.skin.nickname.trim().to_string();
-            if nick.is_empty() {
-                "Player".into()
-            } else {
-                nick
-            }
-        });
+    let name = app.state.settings.skin.account.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
+        let nick = app.state.settings.skin.nickname.trim().to_string();
+        if nick.is_empty() {
+            "Player".into()
+        } else {
+            nick
+        }
+    });
     (Account::offline(&name), Vec::new())
 }
 
@@ -429,11 +405,9 @@ pub fn play(app: &mut App, id: u64, join: Join) {
             agent_args,
             cache,
         };
-        Job::spawn(Progress::with_waker(Some(waker)), move |p| {
-            launch::prepare(&options, p).map(Launchable::Java)
-        })
+        Job::spawn(Progress::with_waker(Some(waker)), move |p| launch::prepare(&options, p).map(Launchable::Java))
     };
-    app.services.sessions.insert(id, Session::Preparing { job, join });
+    app.services.sessions.insert(id, Session::Preparing { job });
 }
 
 fn prepare_horizon(
@@ -487,11 +461,7 @@ fn prepare_horizon(
     };
     let command = cli.play_command(name, server, world);
     let version = versions.iter().find(|v| v.selected).or(versions.first()).map(|v| v.tag.clone());
-    Ok(Launchable::Horizon {
-        command,
-        log_dir: dir.to_path_buf(),
-        version,
-    })
+    Ok(Launchable::Horizon { command, log_dir: dir.to_path_buf(), version })
 }
 
 pub const HORIZON_SIGN_IN: &str = "Horizon needs a Microsoft account that owns Minecraft: Java Edition.";
@@ -532,13 +502,26 @@ pub fn plan_by_name(app: &mut App, instance: u64, kind: Kind, name: String) {
             .iter()
             .find(|h| h.title.eq_ignore_ascii_case(&name) || h.slug.eq_ignore_ascii_case(&name))
             .or(page.hits.first())
-            .ok_or_else(|| Error::Other(format!("Nothing called “{name}” on Modrinth for {} {}.", inst.loader.label(), inst.game_version)))?;
+            .ok_or_else(|| {
+                Error::Other(format!(
+                    "Nothing called “{name}” on Modrinth for {} {}.",
+                    inst.loader.label(),
+                    inst.game_version
+                ))
+            })?;
         make_plan(&client, &inst, kind, &hit.project_id, None)
     });
 }
 
-fn make_plan(client: &Modrinth, inst: &Instance, kind: Kind, project_id: &str, version_id: Option<String>) -> Result<Plan> {
-    let installed: HashSet<String> = inst.content.values().map(|m| m.project_id.clone()).filter(|p| !p.is_empty()).collect();
+fn make_plan(
+    client: &Modrinth,
+    inst: &Instance,
+    kind: Kind,
+    project_id: &str,
+    version_id: Option<String>,
+) -> Result<Plan> {
+    let installed: HashSet<String> =
+        inst.content.values().map(|m| m.project_id.clone()).filter(|p| !p.is_empty()).collect();
     let project = client.project(project_id)?;
     let version = match version_id {
         Some(v) => client.version(&v)?,
@@ -546,11 +529,17 @@ fn make_plan(client: &Modrinth, inst: &Instance, kind: Kind, project_id: &str, v
             let loaders = modrinth::loader_filter(kind, inst.loader);
             let list = client.versions(project_id, &loaders, &[inst.game_version.as_str()])?;
             modrinth::best_version(&list).cloned().ok_or_else(|| {
-                Error::Other(format!("{} has no version for {} {}.", project.title, inst.loader.label(), inst.game_version))
+                Error::Other(format!(
+                    "{} has no version for {} {}.",
+                    project.title,
+                    inst.loader.label(),
+                    inst.game_version
+                ))
             })?
         }
     };
-    let required = modrinth::required_dependencies(client, &version, kind, inst.loader, &inst.game_version, &installed)?;
+    let required =
+        modrinth::required_dependencies(client, &version, kind, inst.loader, &inst.game_version, &installed)?;
     let ids: Vec<String> = required.iter().map(|p| p.version.project_id.clone()).collect();
     let titles: HashMap<String, String> = client.projects(&ids)?.into_iter().map(|p| (p.id, p.title)).collect();
     let required = required
@@ -560,13 +549,10 @@ fn make_plan(client: &Modrinth, inst: &Instance, kind: Kind, project_id: &str, v
             (p, title)
         })
         .collect();
-    let optional_ids: Vec<String> = modrinth::optional_dependencies(&version).into_iter().filter(|id| !installed.contains(id)).collect();
-    let optional = client
-        .projects(&optional_ids)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|p| (p.id, p.title, p.icon_url))
-        .collect();
+    let optional_ids: Vec<String> =
+        modrinth::optional_dependencies(&version).into_iter().filter(|id| !installed.contains(id)).collect();
+    let optional =
+        client.projects(&optional_ids).unwrap_or_default().into_iter().map(|p| (p.id, p.title, p.icon_url)).collect();
     Ok(Plan {
         instance: inst.id,
         kind,
@@ -620,32 +606,21 @@ pub fn install_plan(app: &mut App, plan: Plan, optional: Vec<String>) {
             let loaders = modrinth::loader_filter(plan.kind, inst.loader);
             let list = client.versions(&id, &loaders, &[inst.game_version.as_str()])?;
             if let Some(v) = modrinth::best_version(&list) {
-                deps.push(Planned {
-                    version: v.clone(),
-                    source: ContentSource::Modrinth,
-                });
+                deps.push(Planned { version: v.clone(), source: ContentSource::Modrinth });
             }
         }
         let ids: Vec<String> = deps.iter().map(|d| d.version.project_id.clone()).collect();
-        let projects: HashMap<String, modrinth::Project> = client.projects(&ids).unwrap_or_default().into_iter().map(|p| (p.id.clone(), p)).collect();
+        let projects: HashMap<String, modrinth::Project> =
+            client.projects(&ids).unwrap_or_default().into_iter().map(|p| (p.id.clone(), p)).collect();
         for dep in deps {
             p.check()?;
             let rel = modrinth::download_version(&dir, plan.kind, &dep.version, Some(p))?;
-            metas.push((rel, modrinth::meta_for(&dep.version, projects.get(&dep.version.project_id), None, dep.source)));
+            metas
+                .push((rel, modrinth::meta_for(&dep.version, projects.get(&dep.version.project_id), None, dep.source)));
         }
-        Ok(Installed {
-            instance: plan.instance,
-            metas,
-            replaced,
-            title: plan.title,
-        })
+        Ok(Installed { instance: plan.instance, metas, replaced, title: plan.title })
     });
-    app.services.installs.push(InstallJob {
-        instance: inst.id,
-        project,
-        title,
-        job,
-    });
+    app.services.installs.push(InstallJob { instance: inst.id, project, title, job });
 }
 
 /// Checks every installed file of an instance against Modrinth: names the
@@ -684,10 +659,12 @@ pub fn check_updates(app: &mut App, id: u64) {
         if !unknown.is_empty() {
             let found = client.identify(&unknown).unwrap_or_default();
             let ids: Vec<String> = found.values().map(|v| v.project_id.clone()).collect();
-            let projects: HashMap<String, modrinth::Project> = client.projects(&ids).unwrap_or_default().into_iter().map(|p| (p.id.clone(), p)).collect();
+            let projects: HashMap<String, modrinth::Project> =
+                client.projects(&ids).unwrap_or_default().into_iter().map(|p| (p.id.clone(), p)).collect();
             for (hash, version) in found {
                 if let Some((key, _)) = by_hash.get(&hash) {
-                    let mut meta = modrinth::meta_for(&version, projects.get(&version.project_id), None, ContentSource::Local);
+                    let mut meta =
+                        modrinth::meta_for(&version, projects.get(&version.project_id), None, ContentSource::Local);
                     meta.sha1 = hash.clone();
                     learned.insert(key.clone(), meta);
                 }
@@ -695,7 +672,8 @@ pub fn check_updates(app: &mut App, id: u64) {
         }
         let mut updates = BTreeMap::new();
         let mods: Vec<String> = by_hash.iter().filter(|(_, (_, k))| *k == Kind::Mods).map(|(h, _)| h.clone()).collect();
-        let packs: Vec<String> = by_hash.iter().filter(|(_, (_, k))| *k != Kind::Mods).map(|(h, _)| h.clone()).collect();
+        let packs: Vec<String> =
+            by_hash.iter().filter(|(_, (_, k))| *k != Kind::Mods).map(|(h, _)| h.clone()).collect();
         let loaders: Vec<&str> = inst.loader.modrinth().into_iter().collect();
         let gv = [inst.game_version.as_str()];
         let mut found = client.updates(&mods, &loaders, &gv).unwrap_or_default();
@@ -745,7 +723,11 @@ pub fn poll(app: &mut App) {
     if let Some(result) = app.services.manifest_job.poll() {
         match result {
             Ok(m) => app.services.manifest = Some(m),
-            Err(error) => app.notify("Offline", &format!("The Minecraft version list could not be loaded. {error}"), Tone::Warning),
+            Err(error) => app.notify(
+                "Offline",
+                &format!("The Minecraft version list could not be loaded. {error}"),
+                Tone::Warning,
+            ),
         }
     }
     if let Some(Ok(c)) = app.services.categories_job.poll() {
@@ -819,7 +801,10 @@ pub fn poll(app: &mut App) {
                 if count == 0 {
                     app.toast("Everything is up to date", "No newer versions for this game version.");
                 } else {
-                    app.toast_info("Updates available", &format!("{count} item{} can be updated.", if count == 1 { "" } else { "s" }));
+                    app.toast_info(
+                        "Updates available",
+                        &format!("{count} item{} can be updated.", if count == 1 { "" } else { "s" }),
+                    );
                 }
             }
             Err(error) => app.toast_error("Update check failed", &error.to_string()),
@@ -884,31 +869,25 @@ fn poll_sessions(app: &mut App) {
                                     inst.last_played = Some(rus_core::now());
                                 }
                             }
-                            Err(error) => {
-                                next = Some(Session::Failed {
-                                    message: error.to_string(),
-                                    java_major: None,
-                                })
-                            }
+                            Err(error) => next = Some(Session::Failed { message: error.to_string(), java_major: None }),
                         },
-                        Ok(Launchable::Horizon { command, log_dir, version }) => match GameProcess::spawn_command(command, &log_dir) {
-                            Ok(game) => {
-                                next = Some(Session::Running { game, started: rus_core::now() });
-                                if let Some(inst) = app.state.instance_mut(id) {
-                                    inst.installed_profile = version.clone().or(Some("horizon".into()));
-                                    inst.last_played = Some(rus_core::now());
-                                    if let Some(link) = inst.horizon.as_mut() {
-                                        link.version = version;
+                        Ok(Launchable::Horizon { command, log_dir, version }) => {
+                            match GameProcess::spawn_command(command, &log_dir) {
+                                Ok(game) => {
+                                    next = Some(Session::Running { game, started: rus_core::now() });
+                                    if let Some(inst) = app.state.instance_mut(id) {
+                                        inst.installed_profile = version.clone().or(Some("horizon".into()));
+                                        inst.last_played = Some(rus_core::now());
+                                        if let Some(link) = inst.horizon.as_mut() {
+                                            link.version = version;
+                                        }
                                     }
                                 }
+                                Err(error) => {
+                                    next = Some(Session::Failed { message: error.to_string(), java_major: None })
+                                }
                             }
-                            Err(error) => {
-                                next = Some(Session::Failed {
-                                    message: error.to_string(),
-                                    java_major: None,
-                                })
-                            }
-                        },
+                        }
                         Err(Error::Cancelled) => remove = true,
                         Err(Error::JavaMissing { major }) => {
                             next = Some(Session::Failed {
@@ -916,12 +895,7 @@ fn poll_sessions(app: &mut App) {
                                 java_major: Some(major),
                             });
                         }
-                        Err(error) => {
-                            next = Some(Session::Failed {
-                                message: error.to_string(),
-                                java_major: None,
-                            })
-                        }
+                        Err(error) => next = Some(Session::Failed { message: error.to_string(), java_major: None }),
                     }
                 }
             }
@@ -938,14 +912,17 @@ fn poll_sessions(app: &mut App) {
                     app.ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     let name = app.state.instance(id).map(|i| i.name.clone()).unwrap_or_default();
                     if crashed {
-                        app.notify(&format!("{name} stopped unexpectedly"), &exit.tail.last().cloned().unwrap_or_default(), Tone::Danger);
-                        app.open_modal(Modal::Crash {
-                            instance: id,
-                            code: exit.code,
-                            tail: exit.tail.clone(),
-                        });
+                        app.notify(
+                            &format!("{name} stopped unexpectedly"),
+                            &exit.tail.last().cloned().unwrap_or_default(),
+                            Tone::Danger,
+                        );
+                        app.open_modal(Modal::Crash { instance: id, code: exit.code, tail: exit.tail.clone() });
                     } else {
-                        app.toast(&format!("{name} closed"), &format!("Played for {}.", crate::widgets::played(exit.seconds)));
+                        app.toast(
+                            &format!("{name} closed"),
+                            &format!("Played for {}.", crate::widgets::played(exit.seconds)),
+                        );
                     }
                 }
             }
@@ -1077,7 +1054,11 @@ fn poll_skin(app: &mut App) {
     if let Some(result) = app.services.injector_job.poll() {
         match result {
             Ok(path) => app.services.injector = Some(path),
-            Err(error) => app.notify("Skins stay in the launcher", &format!("authlib-injector could not be downloaded. {error}"), Tone::Warning),
+            Err(error) => app.notify(
+                "Skins stay in the launcher",
+                &format!("authlib-injector could not be downloaded. {error}"),
+                Tone::Warning,
+            ),
         }
     }
     if let Some(result) = app.services.skin_job.poll() {
@@ -1091,7 +1072,8 @@ fn poll_skin(app: &mut App) {
                 s.uuid = found.uuid.clone();
                 s.account = Some(found.name.clone());
                 let source = s.source.label();
-                app.services.skin_status = (format!("{} wears a {} skin from {source}.", found.name, found.model), Tone::Success);
+                app.services.skin_status =
+                    (format!("{} wears a {} skin from {source}.", found.name, found.model), Tone::Success);
                 for key in ["skin:face", "skin:front", "skin:back"] {
                     app.textures.forget(key);
                 }
@@ -1133,7 +1115,11 @@ fn poll_release(app: &mut App) {
     }
 }
 
-pub fn start_horizon(app: &mut App, label: &str, work: impl FnOnce(&Progress) -> Result<HorizonOutcome> + Send + 'static) {
+pub fn start_horizon(
+    app: &mut App,
+    label: &str,
+    work: impl FnOnce(&Progress) -> Result<HorizonOutcome> + Send + 'static,
+) {
     app.services.horizon.busy_label = label.to_string();
     let w = app.services.w();
     app.services.horizon_job.start(w, work);
@@ -1167,9 +1153,12 @@ pub fn horizon_sign_in(app: &mut App) {
     match cli.start_sign_in() {
         Ok(mut child) => {
             let (tx, rx) = std::sync::mpsc::channel();
-            for stream in [child.stderr.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>), child.stdout.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>)]
-                .into_iter()
-                .flatten()
+            for stream in [
+                child.stderr.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
+                child.stdout.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
+            ]
+            .into_iter()
+            .flatten()
             {
                 let tx = tx.clone();
                 let waker = app.services.waker.clone();
@@ -1181,13 +1170,7 @@ pub fn horizon_sign_in(app: &mut App) {
                     }
                 });
             }
-            app.services.horizon.sign_in = Some(SignIn {
-                child,
-                link: None,
-                code: None,
-                rx,
-                done: None,
-            });
+            app.services.horizon.sign_in = Some(SignIn { child, link: None, code: None, rx, done: None });
         }
         Err(error) => app.toast_error("Horizon sign-in did not start", &error.to_string()),
     }
@@ -1198,7 +1181,10 @@ fn poll_horizon(app: &mut App) {
         app.services.horizon.busy_label.clear();
         match result {
             Ok(HorizonOutcome::Installed(found)) => {
-                app.toast("Horizon's launcher is ready", &format!("Version {} from Horizon's GitHub releases, signature checked.", found.version));
+                app.toast(
+                    "Horizon's launcher is ready",
+                    &format!("Version {} from Horizon's GitHub releases, signature checked.", found.version),
+                );
                 app.services.horizon.installed = Some(found);
                 horizon_refresh(app);
             }
@@ -1209,7 +1195,6 @@ fn poll_horizon(app: &mut App) {
             Ok(HorizonOutcome::Mods(id, list)) => {
                 app.services.horizon.mods.insert(id, list);
             }
-            Ok(HorizonOutcome::Done(text)) => app.toast("Horizon", &text),
             Err(error) => app.toast_error("Horizon", &error.to_string()),
         }
     }

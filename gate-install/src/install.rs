@@ -1,346 +1,634 @@
+//! What Rus Launcher Setup does on disk. No drawing in here.
+//!
+//! Everything is per user and needs no administrator rights:
+//!
+//! * Windows: `%LOCALAPPDATA%\Programs\Rus Launcher`, shortcuts on the desktop
+//!   and in the Start menu, and an entry in Apps & features under
+//!   `HKCU\...\Uninstall\RusLauncher`.
+//! * Linux: `~/.local/lib/rus-launcher`, an application entry in
+//!   `~/.local/share/applications` and, when asked, one on the desktop.
+//!
+//! Every file and shortcut Setup writes is listed in `install.json` beside the
+//! launcher, so the uninstaller removes exactly those and nothing else. Game
+//! data (instances, worlds, Horizon) lives in Rus Launcher's data folder and is
+//! only removed when the player ticks that box.
+
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-pub const RELEASES: &str = "https://github.com/obsifox/rus-launcher/releases/latest/download";
-pub const VERSION_FILE: &str = "version.txt";
+use serde::{Deserialize, Serialize};
 
-/// The R, kept beside the installed copy so the shortcut can wear it.
-const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
-const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const PRODUCT: &str = "Rus Launcher";
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const PUBLISHER: &str = "Obsifox Studio";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+#[cfg(windows)]
+pub const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\RusLauncher";
+#[cfg(windows)]
+const OLD_UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\GateInstall";
 
 #[cfg(windows)]
-pub const LAUNCHER: &str = "rus-launcher-windows-x86_64.exe";
-#[cfg(target_os = "linux")]
-pub const LAUNCHER: &str = "rus-launcher-x86_64.AppImage";
-#[cfg(target_os = "macos")]
-pub const LAUNCHER: &str = "rus-launcher-macos";
+pub const LAUNCHER_EXE: &str = "rus-launcher.exe";
+#[cfg(not(windows))]
+pub const LAUNCHER_EXE: &str = "rus-launcher";
+#[cfg(windows)]
+pub const UNINSTALLER_EXE: &str = "uninstall.exe";
+#[cfg(not(windows))]
+pub const UNINSTALLER_EXE: &str = "uninstall";
+pub const MANIFEST: &str = "install.json";
+
+const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+#[cfg_attr(not(windows), allow(dead_code))]
+const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
+
+/// The launcher this Setup carries, deflated at build time (see build.rs).
+const PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/payload.deflate"));
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-#[derive(Clone, Default)]
-pub struct Log(Arc<Mutex<Vec<String>>>);
+/// True when this build carries a launcher. A development build made without
+/// `RUS_SETUP_PAYLOAD` does not, and says so instead of installing nothing.
+pub fn has_payload() -> bool {
+    !PAYLOAD.is_empty()
+}
 
-impl Log {
-    pub fn line(&self, text: impl Into<String>) {
-        let mut lines = self.0.lock().expect("log");
-        let text: String = text.into();
-        if lines.last().map(String::as_str) != Some(text.as_str()) {
-            lines.push(text);
-        }
-    }
-    pub fn lines(&self) -> Vec<String> {
-        self.0.lock().expect("log").clone()
+/// What the player chose on the Options page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Options {
+    pub dir: PathBuf,
+    pub desktop: bool,
+    pub start_menu: bool,
+    pub horizon: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { dir: default_dir(), desktop: true, start_menu: true, horizon: false }
     }
 }
 
-pub fn app_dir() -> PathBuf {
+/// What was written, for the uninstaller.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Manifest {
+    pub version: String,
+    pub dir: PathBuf,
+    #[serde(default)]
+    pub files: Vec<PathBuf>,
+    #[serde(default)]
+    pub shortcuts: Vec<PathBuf>,
+    #[serde(default)]
+    pub horizon: bool,
+}
+
+/// Progress shared with the window: a stage line, a fraction and a log.
+#[derive(Debug, Default)]
+pub struct Report {
+    pub stage: String,
+    pub fraction: f32,
+    pub log: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+pub type Shared = Arc<Mutex<Report>>;
+
+fn set(shared: &Shared, stage: &str, fraction: f32) {
+    if let Ok(mut r) = shared.lock() {
+        r.stage = stage.to_string();
+        r.fraction = fraction;
+        r.log.push(stage.to_string());
+    }
+}
+
+fn warn(shared: &Shared, text: String) {
+    if let Ok(mut r) = shared.lock() {
+        r.warnings.push(text);
+    }
+}
+
+/// Where Setup suggests installing.
+pub fn default_dir() -> PathBuf {
     #[cfg(windows)]
     {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."));
-        base.join("GateInstall")
+        let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+        base.join("Programs").join(PRODUCT)
     }
-    #[cfg(target_os = "macos")]
-    {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-        home.join("Library/Application Support/GateInstall")
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        let base = std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-            .unwrap_or_else(|| PathBuf::from("."));
-        base.join("gate-install")
-    }
-}
-
-fn current_exe() -> Option<PathBuf> {
-    std::env::current_exe().ok()
-}
-
-#[cfg(windows)]
-fn quiet(cmd: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd.stdout(Stdio::null());
-    cmd.stderr(Stdio::null());
-}
-
-#[cfg(not(windows))]
-#[allow(dead_code)]
-fn quiet(cmd: &mut Command) {
-    cmd.stdout(Stdio::null());
-    cmd.stderr(Stdio::null());
-}
-
-#[cfg(windows)]
-fn register(dir: &Path, exe: &Path) {
-    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\GateInstall";
-    let icon = dir.join("icon.ico").to_string_lossy().replace('\\', "\\\\");
-    let exe = exe.to_string_lossy().replace('\\', "\\\\");
-    let dir = dir.to_string_lossy().replace('\\', "\\\\");
-    let values: [(&str, &str, &str); 6] = [
-        ("DisplayName", "REG_SZ", "Rus Launcher"),
-        ("Publisher", "REG_SZ", "Obsifox Studio"),
-        ("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION")),
-        ("InstallLocation", "REG_SZ", &dir),
-        ("DisplayIcon", "REG_SZ", &icon),
-        ("UninstallString", "REG_SZ", &format!("\"{}\" /uninstall", exe)),
-    ];
-    for (name, kind, value) in values {
-        let mut cmd = Command::new("reg");
-        quiet(cmd.args(["add", key, "/v", name, "/t", kind, "/d", value, "/f"]));
-        let _ = cmd.output();
-    }
-}
-
-#[cfg(windows)]
-fn shortcuts(dir: &Path, exe: &Path) {
-    let script = dir.join("gate-shortcuts.ps1");
-    let ps = format!(
-        "$ws = New-Object -ComObject WScript.Shell\n\
-         $target = '{exe}'\n\
-         $work = '{dir}'\n\
-         $icon = '{ico}'\n\
-         $paths = @()\n\
-         $paths += Join-Path ([Environment]::GetFolderPath('Desktop')) 'Rus Launcher.lnk'\n\
-         $paths += Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs\\Rus Launcher.lnk'\n\
-         foreach ($name in @('Gate Install.lnk','GateInstall.lnk')) {{\n\
-           foreach ($old in @((Join-Path ([Environment]::GetFolderPath('Desktop')) $name), (Join-Path $env:APPDATA ('Microsoft\\Windows\\Start Menu\\Programs\\' + $name)))) {{\n\
-             if (Test-Path $old) {{ Remove-Item -LiteralPath $old -Force }}\n\
-           }}\n\
-         }}\n\
-         foreach ($p in $paths) {{\n\
-           $s = $ws.CreateShortcut($p)\n\
-           $s.TargetPath = $target\n\
-           $s.WorkingDirectory = $work\n\
-           $s.IconLocation = \"$icon,0\"\n\
-           $s.Description = 'Rus Launcher'\n\
-           $s.Save()\n\
-         }}\n",
-        exe = exe.to_string_lossy(),
-        dir = dir.to_string_lossy(),
-        ico = dir.join("icon.ico").to_string_lossy()
-    );
-    if fs::write(&script, ps).is_err() {
-        return;
-    }
-    let mut cmd = Command::new("powershell");
-    quiet(cmd.args([
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        &script.to_string_lossy(),
-    ]));
-    let _ = cmd.output();
-    let _ = fs::remove_file(script);
-}
-
-/// Leaves the R where the desktop can find it: beside the program, and in the icon theme.
-fn write_icons(dir: &Path) {
-    let _ = fs::write(dir.join("icon.png"), ICON_PNG);
-    let _ = fs::write(dir.join("icon.ico"), ICON_ICO);
-}
-
-#[cfg(not(windows))]
-fn entry_point(dir: &Path, exe: &Path) {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    if let Some(home) = home {
-        let theme = home.join(".local/share/icons/hicolor/512x512/apps");
-        let _ = fs::create_dir_all(&theme);
-        let _ = fs::write(theme.join("rus-launcher.png"), ICON_PNG);
-
-        let apps = home.join(".local/share/applications");
-        let _ = fs::create_dir_all(&apps);
-        // the entry used to carry the installer's own name
-        let _ = fs::remove_file(apps.join("gate-install.desktop"));
-        let file = apps.join("rus-launcher.desktop");
-        let body = format!(
-            "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Rus Launcher\nComment=Game launcher by Obsifox Studio\nExec=\"{}\"\nPath={}\nIcon={}\nTerminal=false\nCategories=Game;Utility;\n",
-            exe.to_string_lossy(),
-            dir.to_string_lossy(),
-            dir.join("icon.png").to_string_lossy()
-        );
-        let _ = fs::write(file, body);
-    }
-}
-
-/// Puts a copy of this program in the app directory, registers it, and leaves a shortcut.
-pub fn ensure_installed(log: &Log) -> PathBuf {
-    let dir = app_dir();
-    if fs::create_dir_all(&dir).is_err() {
-        log.line("Could not create the app folder.");
-        return PathBuf::from(".");
-    }
-
-    if let Some(exe) = current_exe() {
-        let installed = dir.join(file_name(&exe));
-        let same = fs::canonicalize(&exe)
-            .ok()
-            .zip(fs::canonicalize(&installed).ok())
-            .map(|(a, b)| a == b)
-            .unwrap_or(false);
-
-        if !same {
-            log.line("Installing Rus Launcher.");
-            if let Ok(bytes) = fs::read(&exe) {
-                if fs::write(&installed, bytes).is_err() {
-                    log.line("Could not copy the installer.");
-                }
-            }
-        } else {
-            log.line("Rus Launcher is already installed.");
-        }
-
-        // every start refreshes the icons and the shortcut, so an older install
-        // grows into the new name on its own
-        write_icons(&dir);
-        #[cfg(windows)]
-        {
-            register(&dir, &installed);
-            shortcuts(&dir, &installed);
-            if !same {
-                log.line("Registered in the Windows registry.");
-                log.line("Shortcut added to the desktop and start menu.");
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            entry_point(&dir, &installed);
-            if !same {
-                log.line("Application entry added.");
-            }
-        }
-        return dir;
-    }
-
-    log.line("Could not find this program on disk.");
-    dir
-}
-
-fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "gate-install".to_string())
-}
-
-/// Fetches a file with what the system already has: PowerShell on Windows, curl or wget elsewhere.
-fn fetch(url: &str, dest: &Path) -> bool {
-    let _ = fs::remove_file(dest);
-
-    #[cfg(windows)]
-    {
-        let out = dest.to_string_lossy().replace('\'', "''");
-        let script = format!(
-            "$ErrorActionPreference='Stop'; \
-             [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; \
-             Invoke-WebRequest -Uri '{url}' -OutFile '{out}'",
-            url = url.replace('\'', "''"),
-            out = out
-        );
-        let mut cmd = Command::new("powershell");
-        quiet(cmd.args(["-NoProfile", "-Command", &script]));
-        match cmd.output() {
-            Ok(done) => done.status.success() && dest.exists(),
-            Err(_) => false,
-        }
-    }
-
     #[cfg(not(windows))]
     {
-        let out = dest.to_string_lossy().to_string();
-        for program in ["curl", "wget"] {
-            let mut cmd = Command::new(program);
-            if program == "curl" {
-                cmd.args(["-fsSL", "--max-time", "600", "-o", &out, url]);
+        home().join(".local/lib/rus-launcher")
+    }
+}
+
+#[cfg(not(windows))]
+fn home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// Refuses folders that would make the uninstaller dangerous: a drive root,
+/// the home folder itself, or a system folder.
+pub fn check_dir(dir: &Path) -> Result<(), String> {
+    if dir.as_os_str().is_empty() {
+        return Err("Pick a folder to install into.".into());
+    }
+    if !dir.is_absolute() {
+        return Err("Use a full path, such as the suggested one.".into());
+    }
+    if dir.parent().is_none() || dir.components().count() < 3 {
+        return Err("That folder is too close to the root of the drive. Pick a folder of its own.".into());
+    }
+    let lower = dir.to_string_lossy().to_lowercase().replace('\\', "/");
+    for bad in ["/windows", "/program files", "/usr", "/bin", "/etc", "/system32"] {
+        if lower.ends_with(bad) || lower.contains(&format!("{bad}/")) && !lower.contains("/.local/") {
+            return Err("That is a system folder. Setup installs for you alone, in a folder you own.".into());
+        }
+    }
+    if dir.is_dir() {
+        let foreign = fs::read_dir(dir)
+            .map(|entries| {
+                entries.flatten().any(|e| {
+                    let name = e.file_name().to_string_lossy().to_string();
+                    ![LAUNCHER_EXE, UNINSTALLER_EXE, MANIFEST, "icon.png", "icon.ico"].contains(&name.as_str())
+                        && !name.ends_with(".old")
+                })
+            })
+            .unwrap_or(false);
+        if foreign {
+            return Err("That folder already holds other files. Pick an empty folder or a new one.".into());
+        }
+    }
+    Ok(())
+}
+
+/// Inflates the carried launcher.
+pub fn payload_bytes() -> Result<Vec<u8>, String> {
+    if PAYLOAD.is_empty() {
+        return Err("This Setup was built without the launcher inside.".into());
+    }
+    let mut out = Vec::new();
+    flate2::read::DeflateDecoder::new(PAYLOAD)
+        .read_to_end(&mut out)
+        .map_err(|e| format!("The package is damaged: {e}"))?;
+    Ok(out)
+}
+
+/// Writes `bytes` to `path` through a temporary file, so a half-written
+/// launcher never sits where the shortcut points. A running launcher on
+/// Windows cannot be replaced; that comes back as a clear error.
+fn write_replacing(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let tmp = path.with_extension("new");
+    fs::write(&tmp, bytes).map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
+    if path.exists() {
+        let old = path.with_extension("old");
+        let _ = fs::remove_file(&old);
+        if fs::rename(path, &old).is_err() {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("{} is in use. Close Rus Launcher and try again.", path.display()));
+        }
+        let _ = fs::remove_file(&old);
+    }
+    fs::rename(&tmp, path).map_err(|e| format!("Could not place {}: {e}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o755));
+    }
+    Ok(())
+}
+
+/// The whole install. Runs on a worker thread.
+pub fn install(options: &Options, shared: &Shared) -> Result<Manifest, String> {
+    let dir = options.dir.clone();
+    check_dir(&dir)?;
+    set(shared, "Preparing the folder", 0.04);
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    let mut manifest = Manifest { version: VERSION.into(), dir: dir.clone(), ..Default::default() };
+
+    set(shared, "Unpacking Rus Launcher", 0.12);
+    let launcher = dir.join(LAUNCHER_EXE);
+    let bytes = payload_bytes()?;
+    set(shared, "Installing Rus Launcher", 0.35);
+    write_replacing(&launcher, &bytes)?;
+    manifest.files.push(launcher.clone());
+
+    set(shared, "Adding the uninstaller", 0.5);
+    let uninstaller = dir.join(UNINSTALLER_EXE);
+    match std::env::current_exe().and_then(fs::read) {
+        Ok(me) => {
+            if let Err(e) = write_replacing(&uninstaller, &me) {
+                warn(shared, e);
             } else {
-                cmd.args(["-q", "-T", "600", "-O", &out, url]);
+                manifest.files.push(uninstaller.clone());
             }
-            quiet(&mut cmd);
-            if let Ok(done) = cmd.status() {
-                if done.success() && dest.exists() {
-                    return true;
+        }
+        Err(e) => warn(shared, format!("Could not copy the uninstaller: {e}")),
+    }
+    for (name, bytes) in [("icon.png", ICON_PNG), ("icon.ico", ICON_ICO)] {
+        let p = dir.join(name);
+        if fs::write(&p, bytes).is_ok() {
+            manifest.files.push(p);
+        }
+    }
+
+    set(shared, "Creating shortcuts", 0.6);
+    manifest.shortcuts = shortcuts(&dir, &launcher, &uninstaller, options);
+    set(shared, "Registering with the system", 0.68);
+    register(&dir, &uninstaller);
+    write_manifest(&manifest)?;
+
+    if options.horizon {
+        set(shared, "Installing Horizon (from Horizon's GitHub releases)", 0.72);
+        match install_horizon(shared) {
+            Ok(tag) => {
+                manifest.horizon = true;
+                if let Ok(mut r) = shared.lock() {
+                    r.log.push(format!("Horizon's launcher {tag} installed and verified"));
                 }
             }
+            Err(e) => warn(
+                shared,
+                format!("Horizon was not installed: {e} Rus Launcher installs it on the first Horizon play."),
+            ),
         }
-        false
+        write_manifest(&manifest)?;
     }
+    set(shared, "Done", 1.0);
+    Ok(manifest)
 }
 
-fn remote_version(dir: &Path) -> Option<String> {
-    let probe = dir.join("latest-version.txt");
-    let url = format!("{}/{}", RELEASES, VERSION_FILE);
-    let got = fetch(&url, &probe);
-    let text = fs::read_to_string(&probe).ok().map(|s| s.trim().to_string());
-    let _ = fs::remove_file(&probe);
-    if !got {
-        return None;
-    }
-    text.filter(|v| !v.is_empty())
+fn write_manifest(m: &Manifest) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(m).map_err(|e| e.to_string())?;
+    fs::write(m.dir.join(MANIFEST), bytes).map_err(|e| format!("Could not write the install record: {e}"))
 }
 
-/// Downloads the launcher when it is missing or out of date. Returns the path to run.
-pub fn sync_launcher(dir: &Path, log: &Log) -> Option<PathBuf> {
-    let target = dir.join(LAUNCHER);
-    let stamp = dir.join("launcher-version.txt");
+pub fn read_manifest(dir: &Path) -> Option<Manifest> {
+    let bytes = fs::read(dir.join(MANIFEST)).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
 
-    let installed: Option<String> = fs::read_to_string(&stamp).ok().map(|s| s.trim().to_string());
-
-    log.line("Checking for updates.");
-    match remote_version(dir) {
-        None => {
-            log.line("No connection. Nothing to do.");
+/// Horizon's own launcher, from Horizon's GitHub releases only, verified with
+/// Horizon's signing keys and SHA-256 (see `rus_core::horizon`), into the
+/// same place Rus Launcher looks for it.
+fn install_horizon(shared: &Shared) -> Result<String, String> {
+    use rus_core::horizon;
+    if !horizon::available_here() {
+        return Err("Horizon publishes no launcher for this computer.".into());
+    }
+    let data = rus_core::paths::data_dir().ok_or("There is no home folder.")?;
+    let state = rus_core::state::State::load(&data);
+    let root = state.game_root(&data);
+    let release = horizon::latest_launcher().map_err(|e| e.to_string())?;
+    let progress = rus_core::task::Progress::default();
+    let watch = progress.clone();
+    let shared2 = shared.clone();
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop2 = stop.clone();
+    let ticker = std::thread::spawn(move || {
+        while !stop2.load(std::sync::atomic::Ordering::Relaxed) {
+            let f = watch.fraction().unwrap_or(0.0);
+            if let Ok(mut r) = shared2.lock() {
+                r.fraction = 0.72 + 0.26 * f;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        Some(latest) => {
-            let fresh = installed.as_deref() == Some(latest.as_str()) && target.exists();
-            if !fresh {
-                log.line(if target.exists() {
-                    "A newer launcher is available."
-                } else {
-                    "Downloading the launcher."
-                });
-                let url = format!("{}/{}", RELEASES, LAUNCHER);
-                if fetch(&url, &target) {
-                    log.line("Launcher downloaded.");
-                    let _ = fs::write(&stamp, latest);
-                } else {
-                    log.line("The download did not finish.");
-                    let _ = fs::remove_file(&target);
-                }
-            } else {
-                log.line("The launcher is up to date.");
+    });
+    let result = horizon::install_launcher(&root.horizon(), &release, &progress);
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = ticker.join();
+    result.map(|i| i.tag).map_err(|e| e.to_string())
+}
+
+/* ------------------------------------------------------------ shortcuts */
+
+#[cfg(windows)]
+fn quiet(cmd: &mut Command) -> &mut Command {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(CREATE_NO_WINDOW)
+}
+
+#[cfg(windows)]
+fn ps_quote(p: &Path) -> String {
+    p.to_string_lossy().replace('\'', "''")
+}
+
+#[cfg(windows)]
+fn special_folder(name: &str) -> Option<PathBuf> {
+    let out = quiet(Command::new("powershell").args([
+        "-NoProfile",
+        "-Command",
+        &format!("[Environment]::GetFolderPath('{name}')"),
+    ]))
+    .output()
+    .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!text.is_empty()).then(|| PathBuf::from(text))
+}
+
+#[cfg(windows)]
+fn shortcuts(dir: &Path, launcher: &Path, _uninstaller: &Path, o: &Options) -> Vec<PathBuf> {
+    let mut made = Vec::new();
+    let mut links = Vec::new();
+    if o.desktop {
+        if let Some(desk) = special_folder("Desktop") {
+            links.push(desk.join("Rus Launcher.lnk"));
+        }
+    }
+    if o.start_menu {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            links.push(PathBuf::from(appdata).join(r"Microsoft\Windows\Start Menu\Programs\Rus Launcher.lnk"));
+        }
+    }
+    // shortcuts the old Gate Install left
+    let mut old = Vec::new();
+    if let Some(desk) = special_folder("Desktop") {
+        old.push(desk.join("Gate Install.lnk"));
+    }
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        old.push(PathBuf::from(appdata).join(r"Microsoft\Windows\Start Menu\Programs\Gate Install.lnk"));
+    }
+    for p in old {
+        let _ = fs::remove_file(p);
+    }
+    let mut script = String::from("$ws = New-Object -ComObject WScript.Shell\n");
+    for link in &links {
+        script.push_str(&format!(
+            "$s = $ws.CreateShortcut('{}'); $s.TargetPath = '{}'; $s.WorkingDirectory = '{}'; $s.IconLocation = '{},0'; $s.Description = 'Rus Launcher'; $s.Save()\n",
+            ps_quote(link),
+            ps_quote(launcher),
+            ps_quote(dir),
+            ps_quote(&dir.join("icon.ico"))
+        ));
+    }
+    if links.is_empty() {
+        return made;
+    }
+    let file = dir.join("setup-shortcuts.ps1");
+    if fs::write(&file, script).is_ok() {
+        let _ = quiet(Command::new("powershell").args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            &file.to_string_lossy(),
+        ]))
+        .output();
+        let _ = fs::remove_file(&file);
+    }
+    for link in links {
+        if link.exists() {
+            made.push(link);
+        }
+    }
+    made
+}
+
+#[cfg(not(windows))]
+fn desktop_entry(dir: &Path, launcher: &Path, uninstaller: &Path) -> String {
+    format!(
+        "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Rus Launcher\nGenericName=Minecraft launcher\nComment=Minecraft launcher by Obsifox Studio\nExec=\"{exe}\"\nPath={dir}\nIcon={icon}\nTerminal=false\nCategories=Game;\nStartupWMClass=rus-launcher\nActions=uninstall;\n\n[Desktop Action uninstall]\nName=Uninstall Rus Launcher\nExec=\"{un}\" --uninstall\n",
+        exe = launcher.display(),
+        dir = dir.display(),
+        icon = dir.join("icon.png").display(),
+        un = uninstaller.display()
+    )
+}
+
+#[cfg(not(windows))]
+fn shortcuts(dir: &Path, launcher: &Path, uninstaller: &Path, o: &Options) -> Vec<PathBuf> {
+    let mut made = Vec::new();
+    let body = desktop_entry(dir, launcher, uninstaller);
+    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/share"));
+    let icons = data.join("icons/hicolor/512x512/apps");
+    if fs::create_dir_all(&icons).is_ok() && fs::write(icons.join("rus-launcher.png"), ICON_PNG).is_ok() {
+        made.push(icons.join("rus-launcher.png"));
+    }
+    // the entry the old Gate Install left
+    let _ = fs::remove_file(data.join("applications/gate-install.desktop"));
+    if o.start_menu {
+        let apps = data.join("applications");
+        let file = apps.join("rus-launcher.desktop");
+        if fs::create_dir_all(&apps).is_ok() && fs::write(&file, &body).is_ok() {
+            made.push(file);
+        }
+    }
+    if o.desktop {
+        let desk = xdg_desktop();
+        if desk.is_dir() {
+            let file = desk.join("rus-launcher.desktop");
+            if fs::write(&file, &body).is_ok() {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&file, fs::Permissions::from_mode(0o755));
+                made.push(file);
             }
         }
     }
+    made
+}
 
-    if target.exists() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&target, fs::Permissions::from_mode(0o755));
+#[cfg(not(windows))]
+fn xdg_desktop() -> PathBuf {
+    let home = home();
+    let dirs = home.join(".config/user-dirs.dirs");
+    if let Ok(text) = fs::read_to_string(dirs) {
+        for line in text.lines() {
+            if let Some(v) = line.strip_prefix("XDG_DESKTOP_DIR=") {
+                let v = v.trim_matches('"').replace("$HOME", &home.to_string_lossy());
+                return PathBuf::from(v);
+            }
         }
-        Some(target)
-    } else {
-        None
+    }
+    home.join("Desktop")
+}
+
+/* ------------------------------------------------------------- registry */
+
+#[cfg(windows)]
+fn register(dir: &Path, uninstaller: &Path) {
+    let _ = quiet(Command::new("reg").args(["delete", OLD_UNINSTALL_KEY, "/f"])).output();
+    let size_kb = fs::read_dir(dir)
+        .map(|e| e.flatten().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum::<u64>() / 1024)
+        .unwrap_or(0)
+        .to_string();
+    let icon = dir.join("icon.ico").to_string_lossy().to_string();
+    let location = dir.to_string_lossy().to_string();
+    let uninstall = format!("\"{}\" --uninstall", uninstaller.display());
+    let values: [(&str, &str, &str); 9] = [
+        ("DisplayName", "REG_SZ", PRODUCT),
+        ("Publisher", "REG_SZ", PUBLISHER),
+        ("DisplayVersion", "REG_SZ", VERSION),
+        ("InstallLocation", "REG_SZ", &location),
+        ("DisplayIcon", "REG_SZ", &icon),
+        ("UninstallString", "REG_SZ", &uninstall),
+        ("URLInfoAbout", "REG_SZ", "https://github.com/zhufyer/rus-launcher"),
+        ("NoModify", "REG_DWORD", "1"),
+        ("EstimatedSize", "REG_DWORD", &size_kb),
+    ];
+    for (name, kind, value) in values {
+        let _ =
+            quiet(Command::new("reg").args(["add", UNINSTALL_KEY, "/v", name, "/t", kind, "/d", value, "/f"])).output();
+    }
+    let _ =
+        quiet(Command::new("reg").args(["add", UNINSTALL_KEY, "/v", "NoRepair", "/t", "REG_DWORD", "/d", "1", "/f"]))
+            .output();
+}
+
+#[cfg(not(windows))]
+fn register(_dir: &Path, _uninstaller: &Path) {}
+
+/* ------------------------------------------------------------ uninstall */
+
+/// Where the installed copy lives, when this program is that copy's uninstaller.
+pub fn installed_dir() -> Option<PathBuf> {
+    let me = std::env::current_exe().ok()?;
+    let dir = me.parent()?.to_path_buf();
+    read_manifest(&dir).map(|_| dir)
+}
+
+/// Removes what `install` wrote. `game_data` also removes Rus Launcher's data
+/// folder (instances, worlds, Horizon).
+pub fn uninstall(dir: &Path, game_data: bool, shared: &Shared) -> Result<(), String> {
+    let manifest = read_manifest(dir).ok_or("This folder has no Rus Launcher install record.")?;
+    set(shared, "Removing shortcuts", 0.15);
+    for s in &manifest.shortcuts {
+        let _ = fs::remove_file(s);
+    }
+    #[cfg(windows)]
+    {
+        set(shared, "Removing the Apps & features entry", 0.3);
+        let _ = quiet(Command::new("reg").args(["delete", UNINSTALL_KEY, "/f"])).output();
+    }
+    set(shared, "Removing Rus Launcher", 0.5);
+    let me = std::env::current_exe().ok().and_then(|p| p.canonicalize().ok());
+    for f in &manifest.files {
+        let same = me.as_ref().is_some_and(|m| f.canonicalize().ok().as_ref() == Some(m));
+        if same && cfg!(windows) {
+            continue; // removed after this program exits
+        }
+        if let Err(e) = fs::remove_file(f) {
+            if f.exists() {
+                return Err(format!("Could not remove {}: {e}. Close Rus Launcher and try again.", f.display()));
+            }
+        }
+    }
+    let _ = fs::remove_file(dir.join(MANIFEST));
+    if game_data {
+        set(shared, "Removing game data", 0.75);
+        if let Some(data) = rus_core::paths::data_dir() {
+            if data.is_dir() && data.components().count() >= 3 {
+                fs::remove_dir_all(&data).map_err(|e| format!("Could not remove {}: {e}", data.display()))?;
+            }
+        }
+    }
+    let _ = fs::remove_dir(dir);
+    set(shared, "Done", 1.0);
+    Ok(())
+}
+
+/// On Windows a running program cannot delete itself; a hidden shell waits a
+/// moment, then removes the uninstaller and the folder.
+pub fn finish_uninstall(dir: &Path) {
+    #[cfg(windows)]
+    {
+        let exe = dir.join(UNINSTALLER_EXE);
+        let cmd = format!("ping 127.0.0.1 -n 3 > nul & del /f /q \"{}\" & rmdir \"{}\"", exe.display(), dir.display());
+        let _ = quiet(Command::new("cmd").args(["/c", &cmd])).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = fs::remove_dir(dir);
     }
 }
 
-/// Starts the launcher and leaves it running on its own.
-pub fn launch(path: &Path) -> bool {
-    let mut cmd = Command::new(path);
-    cmd.stdin(Stdio::null());
-    cmd.stdout(Stdio::null());
-    cmd.stderr(Stdio::null());
+/// Starts the installed launcher, detached.
+pub fn launch(dir: &Path) -> bool {
+    let exe = dir.join(LAUNCHER_EXE);
+    let mut cmd = Command::new(&exe);
+    cmd.current_dir(dir);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.creation_flags(0x0000_0008); // DETACHED_PROCESS
     }
     cmd.spawn().is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("rus-setup-test-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn refuses_dangerous_folders() {
+        assert!(check_dir(Path::new("")).is_err());
+        assert!(check_dir(Path::new("relative/dir")).is_err());
+        #[cfg(not(windows))]
+        {
+            assert!(check_dir(Path::new("/")).is_err());
+            assert!(check_dir(Path::new("/home")).is_err());
+            assert!(check_dir(Path::new("/usr/local/bin")).is_err());
+            assert!(check_dir(Path::new("/home/me/.local/lib/rus-launcher")).is_ok());
+        }
+    }
+
+    #[test]
+    fn refuses_a_folder_with_other_files() {
+        let d = tmp("foreign");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("photo.jpg"), b"x").unwrap();
+        assert!(check_dir(&d).is_err());
+        fs::remove_file(d.join("photo.jpg")).unwrap();
+        fs::write(d.join(LAUNCHER_EXE), b"x").unwrap();
+        assert!(check_dir(&d).is_ok(), "an older install is fine to update");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn replaces_files_through_a_temporary() {
+        let d = tmp("replace");
+        fs::create_dir_all(&d).unwrap();
+        let p = d.join("a.bin");
+        write_replacing(&p, b"one").unwrap();
+        write_replacing(&p, b"two").unwrap();
+        assert_eq!(fs::read(&p).unwrap(), b"two");
+        assert!(!p.with_extension("new").exists());
+        assert!(!p.with_extension("old").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn manifest_round_trip_and_uninstall_removes_only_listed_files() {
+        let d = tmp("manifest");
+        fs::create_dir_all(&d).unwrap();
+        let a = d.join(LAUNCHER_EXE);
+        fs::write(&a, b"launcher").unwrap();
+        let keep = tmp("keep");
+        fs::create_dir_all(&keep).unwrap();
+        fs::write(keep.join("world.dat"), b"save").unwrap();
+        let m = Manifest { version: "0.5.0".into(), dir: d.clone(), files: vec![a.clone()], ..Default::default() };
+        write_manifest(&m).unwrap();
+        assert_eq!(read_manifest(&d), Some(m));
+        let shared: Shared = Default::default();
+        uninstall(&d, false, &shared).unwrap();
+        assert!(!a.exists());
+        assert!(!d.exists());
+        assert!(keep.join("world.dat").exists());
+        let _ = fs::remove_dir_all(&keep);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn desktop_entry_has_exec_and_uninstall_action() {
+        let e = desktop_entry(Path::new("/x"), Path::new("/x/rus-launcher"), Path::new("/x/uninstall"));
+        assert!(e.contains("Exec=\"/x/rus-launcher\""));
+        assert!(e.contains("[Desktop Action uninstall]"));
+        assert!(e.contains("Icon=/x/icon.png"));
+    }
 }

@@ -16,12 +16,7 @@ const LIFE: f64 = 5.0;
 #[derive(Debug, Clone)]
 pub enum Undo {
     /// A removed file: back from the trash to its place.
-    Restore {
-        instance: u64,
-        trashed: PathBuf,
-        rel: String,
-        meta: Option<rus_core::instance::ContentMeta>,
-    },
+    Restore { instance: u64, trashed: PathBuf, rel: String, meta: Option<rus_core::instance::ContentMeta> },
     /// A removed server.
     Server { instance: u64, index: usize, server: rus_core::instance::Server },
 }
@@ -84,45 +79,54 @@ pub fn show(app: &mut App, ctx: &Context) {
         let text_h = if toast.text.is_empty() { 0.0 } else { 18.0 };
         let height = 58.0 + text_h + if toast.undo.is_some() { 4.0 } else { 0.0 };
         let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, height));
-        egui::Area::new(Id::new(("toast", toast.id)))
-            .order(Order::Tooltip)
-            .fixed_pos(rect.min)
-            .show(ctx, |ui| {
-                ui.set_opacity(opacity);
-                let (r, response) = ui.allocate_exact_size(rect.size(), Sense::click());
-                let painter = ui.painter();
-                widgets::shadow(painter, r, R_LG, 1.0);
-                painter.rect_filled(r, radius(R_LG), BG_3);
-                painter.rect_stroke(r, radius(R_LG), line(LINE_2), StrokeKind::Inside);
-                let color = toast.tone.color();
-                painter.circle_filled(Pos2::new(r.left() + 26.0, r.top() + 26.0), 13.0, alpha(color, 0.15));
-                icons::paint(painter, Rect::from_center_size(Pos2::new(r.left() + 26.0, r.top() + 26.0), Vec2::splat(14.0)), toast.tone.icon(), color);
-                let right_space = if toast.undo.is_some() { 80.0 } else { 40.0 };
-                let g = widgets::galley_line(ui, &toast.title, semibold(14.0), TEXT_1, r.width() - 60.0 - right_space);
-                painter.galley(Pos2::new(r.left() + 50.0, r.top() + 16.0), g, TEXT_1);
-                if !toast.text.is_empty() {
-                    let g = widgets::galley_line(ui, &toast.text, small(), TEXT_2, r.width() - 60.0 - right_space + 30.0);
-                    painter.galley(Pos2::new(r.left() + 50.0, r.top() + 36.0), g, TEXT_2);
-                }
-                // life bar
-                let life = (1.0 - ((now - toast.born) / LIFE) as f32).clamp(0.0, 1.0);
-                let bar = Rect::from_min_size(Pos2::new(r.left() + 14.0, r.bottom() - 6.0), Vec2::new((r.width() - 28.0) * life, 2.0));
-                painter.rect_filled(bar, radius(1), alpha(color, 0.6));
-                if toast.undo.is_some() {
-                    let b = Rect::from_min_size(Pos2::new(r.right() - 74.0, r.top() + 14.0), Vec2::new(60.0, 28.0));
-                    if widgets::Button::new("Undo").size(widgets::Size::Sm).show_at(ui, b, Id::new(("toast-undo", toast.id))).clicked() {
-                        if let Some(undo) = toast.undo.clone() {
-                            undo_clicked = Some((toast.id, undo));
-                        }
+        egui::Area::new(Id::new(("toast", toast.id))).order(Order::Tooltip).fixed_pos(rect.min).show(ctx, |ui| {
+            ui.set_opacity(opacity);
+            let (r, response) = ui.allocate_exact_size(rect.size(), Sense::click());
+            let painter = ui.painter();
+            widgets::shadow(painter, r, R_LG, 1.0);
+            painter.rect_filled(r, radius(R_LG), BG_3);
+            painter.rect_stroke(r, radius(R_LG), line(LINE_2), StrokeKind::Inside);
+            let color = toast.tone.color();
+            painter.circle_filled(Pos2::new(r.left() + 26.0, r.top() + 26.0), 13.0, alpha(color, 0.15));
+            icons::paint(
+                painter,
+                Rect::from_center_size(Pos2::new(r.left() + 26.0, r.top() + 26.0), Vec2::splat(14.0)),
+                toast.tone.icon(),
+                color,
+            );
+            let right_space = if toast.undo.is_some() { 80.0 } else { 40.0 };
+            let g = widgets::galley_line(ui, &toast.title, semibold(14.0), TEXT_1, r.width() - 60.0 - right_space);
+            painter.galley(Pos2::new(r.left() + 50.0, r.top() + 16.0), g, TEXT_1);
+            if !toast.text.is_empty() {
+                let g = widgets::galley_line(ui, &toast.text, small(), TEXT_2, r.width() - 60.0 - right_space + 30.0);
+                painter.galley(Pos2::new(r.left() + 50.0, r.top() + 36.0), g, TEXT_2);
+            }
+            // life bar
+            let life = (1.0 - ((now - toast.born) / LIFE) as f32).clamp(0.0, 1.0);
+            let bar = Rect::from_min_size(
+                Pos2::new(r.left() + 14.0, r.bottom() - 6.0),
+                Vec2::new((r.width() - 28.0) * life, 2.0),
+            );
+            painter.rect_filled(bar, radius(1), alpha(color, 0.6));
+            if toast.undo.is_some() {
+                let b = Rect::from_min_size(Pos2::new(r.right() - 74.0, r.top() + 14.0), Vec2::new(60.0, 28.0));
+                if widgets::Button::new("Undo")
+                    .size(widgets::Size::Sm)
+                    .show_at(ui, b, Id::new(("toast-undo", toast.id)))
+                    .clicked()
+                {
+                    if let Some(undo) = toast.undo.clone() {
+                        undo_clicked = Some((toast.id, undo));
                     }
-                } else {
-                    let c = Rect::from_center_size(Pos2::new(r.right() - 22.0, r.top() + 22.0), Vec2::splat(24.0));
-                    icons::paint(painter, Rect::from_center_size(c.center(), Vec2::splat(12.0)), Icon::Close, TEXT_3);
-                    if response.clicked() {
-                        closed.push(toast.id);
-                    }
                 }
-            });
+            } else {
+                let c = Rect::from_center_size(Pos2::new(r.right() - 22.0, r.top() + 22.0), Vec2::splat(24.0));
+                icons::paint(painter, Rect::from_center_size(c.center(), Vec2::splat(12.0)), Icon::Close, TEXT_3);
+                if response.clicked() {
+                    closed.push(toast.id);
+                }
+            }
+        });
         y += (height + 10.0) * (1.0 - leave);
     }
     app.toasts.list.retain(|t| t.leaving.is_none_or(|at| now - at < 0.26) && !closed.contains(&t.id));

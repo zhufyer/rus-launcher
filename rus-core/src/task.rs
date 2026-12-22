@@ -154,28 +154,18 @@ impl<T: Send + 'static> Job<T> {
     {
         let (tx, rx) = channel();
         let worker = progress.clone();
-        let spawned = std::thread::Builder::new()
-            .name("rus-job".into())
-            .spawn(move || {
-                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    work(&worker)
-                }))
+        let spawned = std::thread::Builder::new().name("rus-job".into()).spawn(move || {
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&worker)))
                 .unwrap_or_else(|_| Err(Error::Other("Something went wrong inside the launcher.".into())));
-                let _ = tx.send(outcome);
-                worker.wake();
-            });
+            let _ = tx.send(outcome);
+            worker.wake();
+        });
         if spawned.is_err() {
             let (tx, rx) = channel();
             let _ = tx.send(Err(Error::Other("Could not start a worker thread.".into())));
-            return Self {
-                rx: Some(rx),
-                progress,
-            };
+            return Self { rx: Some(rx), progress };
         }
-        Self {
-            rx: Some(rx),
-            progress,
-        }
+        Self { rx: Some(rx), progress }
     }
 
     /// The result, once. `None` while the work is still running.

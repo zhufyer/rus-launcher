@@ -23,23 +23,11 @@ pub enum Loader {
 }
 
 impl Loader {
-    pub const ALL: [Loader; 6] = [
-        Loader::Vanilla,
-        Loader::Fabric,
-        Loader::Quilt,
-        Loader::Forge,
-        Loader::NeoForge,
-        Loader::Horizon,
-    ];
+    pub const ALL: [Loader; 6] =
+        [Loader::Vanilla, Loader::Fabric, Loader::Quilt, Loader::Forge, Loader::NeoForge, Loader::Horizon];
 
     /// The Java loaders a version can be created with.
-    pub const JAVA: [Loader; 5] = [
-        Loader::Vanilla,
-        Loader::Fabric,
-        Loader::Quilt,
-        Loader::Forge,
-        Loader::NeoForge,
-    ];
+    pub const JAVA: [Loader; 5] = [Loader::Vanilla, Loader::Fabric, Loader::Quilt, Loader::Forge, Loader::NeoForge];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -242,10 +230,7 @@ impl Instance {
             content: BTreeMap::new(),
             pending: Vec::new(),
             horizon: if loader == Loader::Horizon {
-                Some(HorizonLink {
-                    instance: name.to_string(),
-                    version: None,
-                })
+                Some(HorizonLink { instance: name.to_string(), version: None })
             } else {
                 None
             },
@@ -287,10 +272,8 @@ mod tests {
 
     #[test]
     fn instance_serde_defaults() {
-        let i: Instance = serde_json::from_str(
-            r#"{"id": 3, "name": "A", "dir": "A", "game_version": "1.21.4"}"#,
-        )
-        .unwrap();
+        let i: Instance =
+            serde_json::from_str(r#"{"id": 3, "name": "A", "dir": "A", "game_version": "1.21.4"}"#).unwrap();
         assert_eq!(i.loader, Loader::Vanilla);
         assert_eq!(i.cover, Cover::Version);
         assert!(i.content.is_empty());

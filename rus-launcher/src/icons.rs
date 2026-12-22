@@ -4,6 +4,8 @@
 use egui::epaint::{CubicBezierShape, PathShape, PathStroke};
 use egui::{Color32, Painter, Pos2, Rect, Stroke, Vec2};
 
+/// The full icon set; a few are drawn by no screen yet.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Home,
@@ -131,17 +133,24 @@ fn curve(painter: &Painter, g: &Grid, pts: [(f32, f32); 4], stroke: Stroke) {
 pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     let size = rect.width().min(rect.height());
     let origin = rect.center() - Vec2::splat(size / 2.0);
-    let g = Grid {
-        origin,
-        scale: size / 20.0,
-    };
+    let g = Grid { origin, scale: size / 20.0 };
     let w = (size / 20.0 * 1.6).max(1.0);
     let st = Stroke::new(w, color);
     match icon {
         Icon::Home => closed(
             painter,
             &g,
-            &[(3.0, 9.0), (10.0, 3.2), (17.0, 9.0), (17.0, 17.0), (12.2, 17.0), (12.2, 12.0), (7.8, 12.0), (7.8, 17.0), (3.0, 17.0)],
+            &[
+                (3.0, 9.0),
+                (10.0, 3.2),
+                (17.0, 9.0),
+                (17.0, 17.0),
+                (12.2, 17.0),
+                (12.2, 12.0),
+                (7.8, 12.0),
+                (7.8, 17.0),
+                (3.0, 17.0),
+            ],
             st,
         ),
         Icon::Library | Icon::Grid => {
@@ -185,12 +194,9 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             let rect = Rect::from_min_max(g.p(5.0, 5.0), g.p(15.0, 15.0));
             painter.rect_filled(rect, g.s(1.6), color);
         }
-        Icon::Folder => closed(
-            painter,
-            &g,
-            &[(2.6, 5.0), (8.0, 5.0), (9.8, 7.0), (17.4, 7.0), (17.4, 16.0), (2.6, 16.0)],
-            st,
-        ),
+        Icon::Folder => {
+            closed(painter, &g, &[(2.6, 5.0), (8.0, 5.0), (9.8, 7.0), (17.4, 7.0), (17.4, 16.0), (2.6, 16.0)], st)
+        }
         Icon::Sliders => {
             polyline(painter, &g, &[(3.0, 6.0), (17.0, 6.0)], st);
             polyline(painter, &g, &[(3.0, 14.0), (17.0, 14.0)], st);
@@ -256,12 +262,9 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             curve(painter, &g, [(10.0, 2.8), (6.0, 6.0), (6.0, 14.0), (10.0, 17.2)], st);
             curve(painter, &g, [(10.0, 2.8), (14.0, 6.0), (14.0, 14.0), (10.0, 17.2)], st);
         }
-        Icon::Shield => closed(
-            painter,
-            &g,
-            &[(10.0, 2.8), (16.0, 5.0), (15.4, 11.0), (10.0, 17.2), (4.6, 11.0), (4.0, 5.0)],
-            st,
-        ),
+        Icon::Shield => {
+            closed(painter, &g, &[(10.0, 2.8), (16.0, 5.0), (15.4, 11.0), (10.0, 17.2), (4.6, 11.0), (4.0, 5.0)], st)
+        }
         Icon::Cup => {
             closed(painter, &g, &[(4.0, 8.0), (14.0, 8.0), (13.0, 16.0), (5.0, 16.0)], st);
             curve(painter, &g, [(14.0, 9.0), (17.5, 9.0), (17.5, 13.0), (13.6, 13.0)], st);
@@ -283,7 +286,9 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 polyline(painter, &g, &[(7.0, y), (17.0, y)], st);
             }
         }
-        Icon::Bolt => closed(painter, &g, &[(11.5, 2.5), (4.5, 11.5), (9.5, 11.5), (8.5, 17.5), (15.5, 8.5), (10.5, 8.5)], st),
+        Icon::Bolt => {
+            closed(painter, &g, &[(11.5, 2.5), (4.5, 11.5), (9.5, 11.5), (8.5, 17.5), (15.5, 8.5), (10.5, 8.5)], st)
+        }
         Icon::Cube => {
             closed(painter, &g, &[(10.0, 2.8), (16.4, 6.4), (16.4, 13.6), (10.0, 17.2), (3.6, 13.6), (3.6, 6.4)], st);
             polyline(painter, &g, &[(3.6, 6.4), (10.0, 10.0), (16.4, 6.4)], st);
@@ -335,7 +340,9 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             dot(painter, &g, 7.4, 8.2, 1.4, color);
             polyline(painter, &g, &[(3.4, 14.6), (8.6, 10.6), (12.0, 13.4), (14.2, 11.6), (16.6, 13.6)], st);
         }
-        Icon::Filter => closed(painter, &g, &[(3.2, 4.0), (16.8, 4.0), (11.6, 10.4), (11.6, 16.0), (8.4, 14.4), (8.4, 10.4)], st),
+        Icon::Filter => {
+            closed(painter, &g, &[(3.2, 4.0), (16.8, 4.0), (11.6, 10.4), (11.6, 16.0), (8.4, 14.4), (8.4, 10.4)], st)
+        }
         Icon::Minimize => polyline(painter, &g, &[(5.0, 10.0), (15.0, 10.0)], st),
         Icon::Maximize => rrect(painter, &g, 5.0, 5.0, 15.0, 15.0, 1.2, st),
         Icon::Sort => {
@@ -366,7 +373,20 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             closed(
                 painter,
                 &g,
-                &[(4.0, 6.0), (8.0, 6.0), (8.0, 4.0), (11.0, 4.0), (11.0, 6.0), (15.0, 6.0), (15.0, 10.0), (17.0, 10.0), (17.0, 13.0), (15.0, 13.0), (15.0, 16.4), (4.0, 16.4)],
+                &[
+                    (4.0, 6.0),
+                    (8.0, 6.0),
+                    (8.0, 4.0),
+                    (11.0, 4.0),
+                    (11.0, 6.0),
+                    (15.0, 6.0),
+                    (15.0, 10.0),
+                    (17.0, 10.0),
+                    (17.0, 13.0),
+                    (15.0, 13.0),
+                    (15.0, 16.4),
+                    (4.0, 16.4),
+                ],
                 st,
             );
         }

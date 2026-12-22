@@ -153,10 +153,12 @@ fn pick_release(releases: Vec<GhRelease>, asset: &str) -> Option<LauncherRelease
 
 /// Asks GitHub for Horizon's newest launcher release for this machine.
 pub fn latest_launcher() -> Result<LauncherRelease> {
-    let asset = platform_asset().ok_or_else(|| Error::Other("Horizon publishes no launcher for this kind of computer.".into()))?;
+    let asset = platform_asset()
+        .ok_or_else(|| Error::Other("Horizon publishes no launcher for this kind of computer.".into()))?;
     let url = format!("https://api.github.com/repos/{REPOSITORY}/releases?per_page=40");
     let releases: Vec<GhRelease> = crate::http::get_json_with(&url, &[("Accept", "application/vnd.github+json")])?;
-    pick_release(releases, asset).ok_or_else(|| Error::Other("Horizon has no launcher release for this computer right now.".into()))
+    pick_release(releases, asset)
+        .ok_or_else(|| Error::Other("Horizon has no launcher release for this computer right now.".into()))
 }
 
 fn keys() -> Vec<ed25519_dalek::VerifyingKey> {
@@ -202,9 +204,8 @@ pub fn verify_sums_with(
     text.lines()
         .filter(|l| !l.trim().is_empty())
         .map(|line| {
-            let (hex, name) = line
-                .split_once(' ')
-                .ok_or_else(|| Error::Parse(format!("SHA256SUMS line {line:?} is broken.")))?;
+            let (hex, name) =
+                line.split_once(' ').ok_or_else(|| Error::Parse(format!("SHA256SUMS line {line:?} is broken.")))?;
             let name = name.trim_start_matches([' ', '*']);
             if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) || name.is_empty() {
                 return Err(Error::Parse(format!("SHA256SUMS line {line:?} is broken.")));
@@ -315,9 +316,7 @@ pub fn install_launcher(dir: &Path, release: &LauncherRelease, progress: &Progre
     let archive = downloads.join(&release.asset_name);
     progress.set_stage(format!("Downloading Horizon launcher {}", release.version), release.asset_size);
     crate::http::download(
-        &Download::new(&release.asset_url, &archive)
-            .hashed(Algo::Sha256, &expected)
-            .size(Some(release.asset_size)),
+        &Download::new(&release.asset_url, &archive).hashed(Algo::Sha256, &expected).size(Some(release.asset_size)),
         Some(progress),
     )?;
     progress.set_stage("Unpacking Horizon launcher", 0);
@@ -326,18 +325,14 @@ pub fn install_launcher(dir: &Path, release: &LauncherRelease, progress: &Progre
         let _ = std::fs::remove_dir_all(&target);
     }
     extract(&archive, &release.asset_name, &target)?;
-    let exe = find_exe(&target).ok_or_else(|| Error::Other("Horizon's launcher archive has no launcher in it.".into()))?;
+    let exe =
+        find_exe(&target).ok_or_else(|| Error::Other("Horizon's launcher archive has no launcher in it.".into()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755));
     }
-    let found = Installed {
-        version: release.version.clone(),
-        tag: release.tag.clone(),
-        exe,
-        sha256: expected,
-    };
+    let found = Installed { version: release.version.clone(), tag: release.tag.clone(), exe, sha256: expected };
     let bytes = serde_json::to_vec_pretty(&found)?;
     crate::paths::write_atomic(&current_file(dir), &bytes).at(dir)?;
     let _ = std::fs::remove_file(&archive);
@@ -462,11 +457,7 @@ pub fn parse_installed(text: &str) -> Vec<GameVersion> {
             let rest = line.get(2..)?.trim();
             let (tag, state) = rest.split_once("  ").unwrap_or((rest, ""));
             let state = state.trim();
-            Some(GameVersion {
-                tag: tag.trim().to_string(),
-                prepared: state.starts_with("prepared"),
-                selected,
-            })
+            Some(GameVersion { tag: tag.trim().to_string(), prepared: state.starts_with("prepared"), selected })
         })
         .collect()
 }
@@ -534,7 +525,8 @@ impl Cli {
         let mut full = vec!["--json"];
         full.extend_from_slice(args);
         let out = self.run(&full, progress)?;
-        serde_json::from_str(out.trim()).map_err(|e| Error::Parse(format!("Horizon's launcher answered something unexpected ({e}).")))
+        serde_json::from_str(out.trim())
+            .map_err(|e| Error::Parse(format!("Horizon's launcher answered something unexpected ({e}).")))
     }
 
     pub fn installed_versions(&self) -> Result<Vec<GameVersion>> {
@@ -687,7 +679,8 @@ dab8f819956ae0d1e556fb494ede733ff5adb984dfb21d168be7eda4d88605c8  horizon-launch
         let sums = b"0000000000000000000000000000000000000000000000000000000000000000  a.zip\n";
         let signature = key.sign(&signed_message("launcher@1.0.0", sums));
         let line = base64::engine::general_purpose::STANDARD.encode(signature.to_bytes());
-        let list = verify_sums_with("launcher@1.0.0", sums, &format!("garbage\n{line}\n"), &[key.verifying_key()]).unwrap();
+        let list =
+            verify_sums_with("launcher@1.0.0", sums, &format!("garbage\n{line}\n"), &[key.verifying_key()]).unwrap();
         assert_eq!(list[0].0, "a.zip");
         assert!(verify_sums("launcher@1.0.0", sums, &line).is_err(), "not Horizon's key");
     }
@@ -734,7 +727,9 @@ dab8f819956ae0d1e556fb494ede733ff5adb984dfb21d168be7eda4d88605c8  horizon-launch
     #[test]
     fn cli_output_parsing() {
         assert_eq!(
-            parse_device_code("To sign in, open https://www.microsoft.com/link in a browser and enter the code ABCD-1234"),
+            parse_device_code(
+                "To sign in, open https://www.microsoft.com/link in a browser and enter the code ABCD-1234"
+            ),
             Some(("https://www.microsoft.com/link".into(), "ABCD-1234".into()))
         );
         assert_eq!(parse_device_code("Signed in as Steve."), None);
@@ -744,7 +739,9 @@ dab8f819956ae0d1e556fb494ede733ff5adb984dfb21d168be7eda4d88605c8  horizon-launch
         assert!(!versions[1].prepared);
         assert!(versions[2].prepared);
         assert!(parse_installed("No version is installed.").is_empty());
-        let m = HorizonMod::from_json(&serde_json::json!({"id": "zoom", "title": "Zoom", "summary": "z", "downloads": 3, "number": "1.2"}));
+        let m = HorizonMod::from_json(
+            &serde_json::json!({"id": "zoom", "title": "Zoom", "summary": "z", "downloads": 3, "number": "1.2"}),
+        );
         assert_eq!(m.slug, "zoom");
         assert_eq!(m.version, "1.2");
     }

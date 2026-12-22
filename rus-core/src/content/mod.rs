@@ -160,11 +160,7 @@ pub fn set_enabled(game_dir: &Path, rel: &str, enabled: bool) -> Result<String> 
     if currently == enabled {
         return Ok(rel.to_string());
     }
-    let next = if enabled {
-        meta_key(rel)
-    } else {
-        format!("{rel}.disabled")
-    };
+    let next = if enabled { meta_key(rel) } else { format!("{rel}.disabled") };
     let from = safe_join(game_dir, rel)?;
     let to = safe_join(game_dir, &next)?;
     std::fs::rename(&from, &to).at(&from)?;
@@ -176,10 +172,7 @@ pub fn remove(game_dir: &Path, rel: &str) -> Result<PathBuf> {
     let from = safe_join(game_dir, rel)?;
     let trash = game_dir.join(".rus-trash");
     std::fs::create_dir_all(&trash).at(&trash)?;
-    let name = from
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "item".into());
+    let name = from.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "item".into());
     let to = crate::paths::unique_child(&trash, &format!("{}-{name}", crate::now()));
     std::fs::rename(&from, &to).at(&from)?;
     Ok(to)
@@ -200,13 +193,8 @@ pub fn sweep_trash(game_dir: &Path) {
     let Ok(entries) = std::fs::read_dir(&trash) else { return };
     let cutoff = crate::now() - 86_400;
     for entry in entries.flatten() {
-        let stamp: i64 = entry
-            .file_name()
-            .to_string_lossy()
-            .split('-')
-            .next()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0);
+        let stamp: i64 =
+            entry.file_name().to_string_lossy().split('-').next().and_then(|s| s.parse().ok()).unwrap_or(0);
         if stamp < cutoff {
             let path = entry.path();
             if path.is_dir() {
@@ -251,10 +239,7 @@ mod tests {
         std::fs::write(mods.join("jei.jar.disabled"), b"jar").unwrap();
         std::fs::write(mods.join("notes.txt"), b"x").unwrap();
         let mut metas = BTreeMap::new();
-        metas.insert(
-            "mods/sodium-0.6.jar".to_string(),
-            ContentMeta { title: "Sodium".into(), ..Default::default() },
-        );
+        metas.insert("mods/sodium-0.6.jar".to_string(), ContentMeta { title: "Sodium".into(), ..Default::default() });
         let items = scan(&dir, Kind::Mods, &metas);
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].title(), "jei");

@@ -1,13 +1,27 @@
 [package]
 name = "gate-install"
-version = "0.1.0"
-edition = "2021"
-description = "Gate Install. Shows the studio image, then opens the launcher."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Rus Launcher Setup: installs Rus Launcher and, optionally, Horizon, per user."
 publish = false
 
+[[bin]]
+name = "rus-launcher-setup"
+path = "src/main.rs"
+
 [dependencies]
-eframe = "0.31"
-image = { version = "0.25", default-features = false, features = ["png"] }
+rus-core = { path = "../rus-core" }
+eframe.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+serde.workspace = true
+serde_json.workspace = true
+flate2.workspace = true
+
+[build-dependencies]
+flate2 = "1"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

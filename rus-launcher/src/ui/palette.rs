@@ -18,11 +18,7 @@ pub struct Palette {
 
 impl Palette {
     pub fn new(now: f64) -> Self {
-        Self {
-            query: String::new(),
-            index: 0,
-            opened: now,
-        }
+        Self { query: String::new(), index: 0, opened: now }
     }
 }
 
@@ -67,12 +63,7 @@ fn entries(app: &App, query: &str) -> Vec<Entry> {
         ("Library", Page::Library, Icon::Library),
         ("Browse mods", Page::Browse, Icon::Compass),
     ] {
-        out.push(Entry {
-            icon,
-            title: format!("Go to {title}"),
-            hint: "Page".into(),
-            action: Action::Go(page),
-        });
+        out.push(Entry { icon, title: format!("Go to {title}"), hint: "Page".into(), action: Action::Go(page) });
     }
     for section in SettingsSection::ALL {
         out.push(Entry {
@@ -82,19 +73,42 @@ fn entries(app: &App, query: &str) -> Vec<Entry> {
             action: Action::Go(Page::Settings(section)),
         });
     }
-    out.push(Entry { icon: Icon::Plus, title: "New instance".into(), hint: "Action".into(), action: Action::NewInstance });
-    out.push(Entry { icon: Icon::Upload, title: "Import instance or modpack".into(), hint: "Action".into(), action: Action::Import });
-    out.push(Entry { icon: Icon::Sun, title: "New Horizon instance".into(), hint: "Action".into(), action: Action::NewHorizon });
-    out.push(Entry { icon: Icon::Refresh, title: "Check for launcher updates".into(), hint: "Action".into(), action: Action::CheckUpdates });
-    out.push(Entry { icon: Icon::Folder, title: "Open the game folder".into(), hint: "Action".into(), action: Action::OpenRoot });
+    out.push(Entry {
+        icon: Icon::Plus,
+        title: "New instance".into(),
+        hint: "Action".into(),
+        action: Action::NewInstance,
+    });
+    out.push(Entry {
+        icon: Icon::Upload,
+        title: "Import instance or modpack".into(),
+        hint: "Action".into(),
+        action: Action::Import,
+    });
+    out.push(Entry {
+        icon: Icon::Sun,
+        title: "New Horizon instance".into(),
+        hint: "Action".into(),
+        action: Action::NewHorizon,
+    });
+    out.push(Entry {
+        icon: Icon::Refresh,
+        title: "Check for launcher updates".into(),
+        hint: "Action".into(),
+        action: Action::CheckUpdates,
+    });
+    out.push(Entry {
+        icon: Icon::Folder,
+        title: "Open the game folder".into(),
+        hint: "Action".into(),
+        action: Action::OpenRoot,
+    });
     let q = query.trim().to_lowercase();
     let mut filtered: Vec<Entry> = if q.is_empty() {
         out.into_iter().filter(|e| !matches!(e.action, Action::Open(_))).take(12).collect()
     } else {
-        let mut scored: Vec<(usize, Entry)> = out
-            .into_iter()
-            .filter_map(|e| score(&e.title.to_lowercase(), &q).map(|s| (s, e)))
-            .collect();
+        let mut scored: Vec<(usize, Entry)> =
+            out.into_iter().filter_map(|e| score(&e.title.to_lowercase(), &q).map(|s| (s, e))).collect();
         scored.sort_by_key(|(s, _)| *s);
         scored.into_iter().map(|(_, e)| e).take(10).collect()
     };
@@ -135,7 +149,9 @@ pub fn show(app: &mut App, ctx: &Context) {
         ui.painter().rect_filled(rect, 0.0, alpha(SCRIM, t * 0.8));
     });
     let list = entries(app, &palette.query);
-    let (down, up, enter) = ctx.input(|i| (i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::Enter)));
+    let (down, up, enter) = ctx.input(|i| {
+        (i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::Enter))
+    });
     if down {
         palette.index = (palette.index + 1).min(list.len().saturating_sub(1));
     }
@@ -175,11 +191,20 @@ pub fn show(app: &mut App, ctx: &Context) {
                         ui.painter().rect_filled(rect, radius(R_SM + 2), BG_5);
                         ui.painter().rect_stroke(rect, radius(R_SM + 2), line(LINE_2), StrokeKind::Inside);
                     }
-                    icons::paint(ui.painter(), Rect::from_center_size(Pos2::new(rect.left() + 20.0, rect.center().y), Vec2::splat(16.0)), entry.icon, if active { ACCENT_HI } else { TEXT_3 });
+                    icons::paint(
+                        ui.painter(),
+                        Rect::from_center_size(Pos2::new(rect.left() + 20.0, rect.center().y), Vec2::splat(16.0)),
+                        entry.icon,
+                        if active { ACCENT_HI } else { TEXT_3 },
+                    );
                     let g = widgets::galley_line(ui, &entry.title, body_m(), TEXT_1, rect.width() - 200.0);
                     ui.painter().galley(Pos2::new(rect.left() + 42.0, rect.center().y - g.size().y / 2.0), g, TEXT_1);
                     let g = widgets::galley(ui, &entry.hint, caption(), TEXT_3, f32::INFINITY);
-                    ui.painter().galley(Pos2::new(rect.right() - 14.0 - g.size().x, rect.center().y - g.size().y / 2.0), g, TEXT_3);
+                    ui.painter().galley(
+                        Pos2::new(rect.right() - 14.0 - g.size().x, rect.center().y - g.size().y / 2.0),
+                        g,
+                        TEXT_3,
+                    );
                     if row.clicked() {
                         chosen = Some(entry.action.clone());
                     }
@@ -194,7 +219,8 @@ pub fn show(app: &mut App, ctx: &Context) {
     if enter {
         chosen = list.get(palette.index).map(|e| e.action.clone());
     }
-    let outside = ctx.input(|i| i.pointer.any_pressed()) && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| !area.response.rect.contains(p));
+    let outside = ctx.input(|i| i.pointer.any_pressed())
+        && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| !area.response.rect.contains(p));
     if outside {
         keep = false;
     }

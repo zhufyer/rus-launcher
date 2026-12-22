@@ -16,7 +16,7 @@ use rus_core::instance::Loader;
 use rus_core::modrinth::Modrinth;
 use rus_core::paths::GameRoot;
 use rus_core::state::State;
-use rus_core::task::{Slot, Waker};
+use rus_core::task::Waker;
 
 use crate::services::{Services, Session};
 use crate::textures::Textures;
@@ -116,11 +116,9 @@ pub struct InstanceUi {
     pub add_name: String,
     pub server_name: String,
     pub server_address: String,
-    pub more_open: bool,
     /// Content scans by (instance, kind); refreshed after any change.
     pub scans: HashMap<(u64, Kind), Vec<rus_core::content::Item>>,
     pub worlds: HashMap<u64, Vec<rus_core::worlds::World>>,
-    pub disk: HashMap<u64, u64>,
 }
 
 pub struct BrowseUi {
@@ -165,12 +163,8 @@ impl Default for BrowseUi {
     }
 }
 
-pub const BROWSE_TYPES: [(&str, &str); 4] = [
-    ("mod", "Mods"),
-    ("resourcepack", "Resource packs"),
-    ("shader", "Shaders"),
-    ("modpack", "Modpacks"),
-];
+pub const BROWSE_TYPES: [(&str, &str); 4] =
+    [("mod", "Mods"), ("resourcepack", "Resource packs"), ("shader", "Shaders"), ("modpack", "Modpacks")];
 
 #[derive(Default)]
 pub struct SettingsUi {
@@ -212,7 +206,6 @@ pub struct App {
     pub saved_at: Instant,
     pub started: Instant,
     pub splash: bool,
-    pub search_text: String,
     pub screenshot: Option<crate::shots::ShotPlan>,
     pub frame: u64,
 }
@@ -267,7 +260,6 @@ impl App {
             saved_at: Instant::now(),
             started: Instant::now(),
             splash,
-            search_text: String::new(),
             screenshot,
             frame: 0,
         };
@@ -357,15 +349,8 @@ impl App {
     }
 
     pub fn notify(&mut self, title: &str, text: &str, tone: crate::widgets::Tone) {
-        self.notifications.insert(
-            0,
-            Notification {
-                title: title.to_string(),
-                text: text.to_string(),
-                at: rus_core::now(),
-                tone,
-            },
-        );
+        self.notifications
+            .insert(0, Notification { title: title.to_string(), text: text.to_string(), at: rus_core::now(), tone });
         self.notifications.truncate(40);
         self.unread = true;
     }
@@ -412,13 +397,18 @@ impl App {
     }
 
     fn keyboard(&mut self, ctx: &Context) {
-        let (palette, escape, slash) = ctx.input(|i| {
+        let (palette, escape, slash, back) = ctx.input(|i| {
             (
                 i.modifiers.command && i.key_pressed(egui::Key::K),
                 i.key_pressed(egui::Key::Escape),
                 i.key_pressed(egui::Key::Slash),
+                (i.modifiers.alt && i.key_pressed(egui::Key::ArrowLeft))
+                    || i.pointer.button_pressed(egui::PointerButton::Extra1),
             )
         });
+        if back && self.modal.is_none() && self.palette.is_none() && !ctx.wants_keyboard_input() {
+            self.back();
+        }
         if palette {
             if self.palette.is_some() {
                 self.palette = None;
@@ -466,10 +456,8 @@ impl eframe::App for App {
         self.textures.pump(ctx);
         crate::services::poll(self);
         self.keyboard(ctx);
-        if self.splash {
-            if crate::ui::shell::splash(self, ctx) {
-                return;
-            }
+        if self.splash && crate::ui::shell::splash(self, ctx) {
+            return;
         }
         crate::ui::shell::frame(self, ctx);
         crate::ui::modals::show(self, ctx);

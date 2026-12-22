@@ -23,9 +23,7 @@ impl Cache {
 
     /// The cache inside the launcher's data dir, or a temp folder without one.
     pub fn default_location() -> Self {
-        let dir = crate::paths::data_dir()
-            .unwrap_or_else(std::env::temp_dir)
-            .join("cache");
+        let dir = crate::paths::data_dir().unwrap_or_else(std::env::temp_dir).join("cache");
         Self::new(dir)
     }
 
@@ -123,24 +121,16 @@ mod tests {
     fn fresh_stale_and_offline() {
         let dir = std::env::temp_dir().join(format!("rus-cache-{}", std::process::id()));
         let cache = Cache::new(&dir);
-        let got = cache
-            .bytes_or("t", "k", Duration::from_secs(60), || Ok(b"one".to_vec()))
-            .unwrap();
+        let got = cache.bytes_or("t", "k", Duration::from_secs(60), || Ok(b"one".to_vec())).unwrap();
         assert_eq!(got, b"one");
         // fresh: fetch is not called
-        let got = cache
-            .bytes_or("t", "k", Duration::from_secs(60), || panic!("should not fetch"))
-            .unwrap();
+        let got = cache.bytes_or("t", "k", Duration::from_secs(60), || panic!("should not fetch")).unwrap();
         assert_eq!(got, b"one");
         // stale and offline: the stale copy is served
-        let got = cache
-            .bytes_or("t", "k", Duration::ZERO, || Err(Error::Offline("x".into())))
-            .unwrap();
+        let got = cache.bytes_or("t", "k", Duration::ZERO, || Err(Error::Offline("x".into()))).unwrap();
         assert_eq!(got, b"one");
         // missing and offline: the error comes through
-        assert!(cache
-            .bytes_or("t", "other", Duration::ZERO, || Err(Error::Offline("x".into())))
-            .is_err());
+        assert!(cache.bytes_or("t", "other", Duration::ZERO, || Err(Error::Offline("x".into()))).is_err());
         cache.prune(Duration::ZERO);
         assert!(cache.read("t", "k").is_none());
         let _ = std::fs::remove_dir_all(&dir);

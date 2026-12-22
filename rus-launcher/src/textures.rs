@@ -43,25 +43,16 @@ fn decode(bytes: &[u8], max: u32) -> Option<ColorImage> {
         image
     };
     let rgba = image.to_rgba8();
-    Some(ColorImage::from_rgba_unmultiplied(
-        [rgba.width() as usize, rgba.height() as usize],
-        rgba.as_raw(),
-    ))
+    Some(ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()))
 }
 
 impl Textures {
     pub fn new(cache: rus_core::cache::Cache) -> Self {
         let (tx, rx) = channel();
-        Self {
-            slots: HashMap::new(),
-            queue: VecDeque::new(),
-            running: 0,
-            tx,
-            rx,
-            cache,
-        }
+        Self { slots: HashMap::new(), queue: VecDeque::new(), running: 0, tx, rx, cache }
     }
 
+    #[cfg(test)]
     pub fn has_bundled(path: &str) -> bool {
         BUNDLED.get_file(path).is_some()
     }
@@ -179,11 +170,7 @@ impl Textures {
 
     /// Stores a ready image under `key` (skins), replacing an older one.
     pub fn put(&mut self, ctx: &Context, key: &str, image: ColorImage, nearest: bool) -> TextureHandle {
-        let options = if nearest {
-            TextureOptions::NEAREST
-        } else {
-            TextureOptions::LINEAR
-        };
+        let options = if nearest { TextureOptions::NEAREST } else { TextureOptions::LINEAR };
         let texture = ctx.load_texture(key, image, options);
         self.slots.insert(key.to_string(), Slot::Ready(texture.clone()));
         texture
@@ -211,7 +198,17 @@ pub struct SkinViews {
     pub back: ColorImage,
 }
 
-fn blit(src: &image::RgbaImage, dst: &mut image::RgbaImage, sx: u32, sy: u32, w: u32, h: u32, dx: u32, dy: u32, flip: bool) {
+fn blit(
+    src: &image::RgbaImage,
+    dst: &mut image::RgbaImage,
+    sx: u32,
+    sy: u32,
+    w: u32,
+    h: u32,
+    dx: u32,
+    dy: u32,
+    flip: bool,
+) {
     for y in 0..h {
         for x in 0..w {
             let fx = if flip { w - 1 - x } else { x };
@@ -259,7 +256,7 @@ pub fn skin_views(bytes: &[u8], slim: bool) -> Option<SkinViews> {
         blit(&image, &mut front, 20, 52, 4, 12, 8, 20, false); // left leg
     }
     blit(&image, &mut front, 4, 20, 4, 12, 4, 20, false); // right leg
-    // overlays
+                                                          // overlays
     blit(&image, &mut front, 40, 8, 8, 8, 4, 0, false);
     if !legacy {
         blit(&image, &mut front, 20, 36, 8, 12, 4, 8, false);
@@ -288,11 +285,7 @@ pub fn skin_views(bytes: &[u8], slim: bool) -> Option<SkinViews> {
     let to_color = |img: image::RgbaImage| {
         ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw())
     };
-    Some(SkinViews {
-        face: to_color(face),
-        front: to_color(front),
-        back: to_color(back),
-    })
+    Some(SkinViews { face: to_color(face), front: to_color(front), back: to_color(back) })
 }
 
 #[cfg(test)]

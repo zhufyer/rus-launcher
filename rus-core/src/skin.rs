@@ -70,9 +70,7 @@ pub struct Server {
 impl Server {
     pub fn start(dir: &Path, profile: Profile) -> Option<Server> {
         let key = key_pair(dir)?;
-        let public_pem = RsaPublicKey::from(&key)
-            .to_public_key_pem(LineEnding::LF)
-            .ok()?;
+        let public_pem = RsaPublicKey::from(&key).to_public_key_pem(LineEnding::LF).ok()?;
         let listener = TcpListener::bind("127.0.0.1:0").ok()?;
         let port = listener.local_addr().ok()?.port();
         let mut state = Shared {
@@ -103,11 +101,7 @@ impl Server {
                 std::thread::spawn(move || handle(&mut stream, &state));
             }
         });
-        Some(Server {
-            port,
-            shared,
-            metadata,
-        })
+        Some(Server { port, shared, metadata })
     }
 
     pub fn port(&self) -> u16 {
@@ -129,10 +123,7 @@ impl Server {
     pub fn jvm_args(&self, jar: &Path) -> Vec<String> {
         vec![
             format!("-javaagent:{}={}", jar.display(), self.url()),
-            format!(
-                "-Dauthlibinjector.yggdrasil.prefetched={}",
-                BASE64.encode(self.metadata.as_bytes())
-            ),
+            format!("-Dauthlibinjector.yggdrasil.prefetched={}", BASE64.encode(self.metadata.as_bytes())),
         ]
     }
 
@@ -180,14 +171,7 @@ pub fn offline_uuid(name: &str) -> String {
     bytes[6] = (bytes[6] & 0x0f) | 0x30;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let raw: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &raw[0..8],
-        &raw[8..12],
-        &raw[12..16],
-        &raw[16..20],
-        &raw[20..32]
-    )
+    format!("{}-{}-{}-{}-{}", &raw[0..8], &raw[8..12], &raw[12..16], &raw[16..20], &raw[20..32])
 }
 
 /// A skin straight off the internet can carry more than pixels, and the game
@@ -200,21 +184,11 @@ fn texture(bytes: &[u8], model: &str) -> Option<Texture> {
         return None;
     }
     let mut png = Vec::new();
-    image
-        .to_rgba8()
-        .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
-        .ok()?;
+    image.to_rgba8().write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
     let mut hash = sha2::Sha256::new();
     sha2::Digest::update(&mut hash, &png);
-    let hash: String = sha2::Digest::finalize(hash)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    Some(Texture {
-        hash,
-        png,
-        model: model.to_string(),
-    })
+    let hash: String = sha2::Digest::finalize(hash).iter().map(|byte| format!("{byte:02x}")).collect();
+    Some(Texture { hash, png, model: model.to_string() })
 }
 
 fn key_pair(dir: &Path) -> Option<RsaPrivateKey> {
@@ -233,24 +207,14 @@ fn key_pair(dir: &Path) -> Option<RsaPrivateKey> {
 }
 
 fn stamp(kind: &str) -> String {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|value| value.as_nanos())
-        .unwrap_or(0);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|value| value.as_nanos()).unwrap_or(0);
     let mut hash = sha2::Sha256::new();
     sha2::Digest::update(&mut hash, format!("{kind}-{now}").as_bytes());
-    sha2::Digest::finalize(hash)
-        .iter()
-        .take(16)
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    sha2::Digest::finalize(hash).iter().take(16).map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn now_ms() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|value| value.as_millis())
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|value| value.as_millis()).unwrap_or(0)
 }
 
 fn metadata_json(state: &Shared) -> String {
@@ -382,24 +346,16 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<Shared>>) {
     };
 
     match (method.as_str(), path.as_str()) {
-        ("GET", "") => reply(
-            stream,
-            200,
-            "OK",
-            "application/json; charset=utf-8",
-            metadata_json(&state).as_bytes(),
-        ),
-        ("POST", "/authserver/authenticate") | ("POST", "/authserver/refresh") => reply(
-            stream,
-            200,
-            "OK",
-            "application/json; charset=utf-8",
-            auth_value(&state).as_bytes(),
-        ),
+        ("GET", "") => reply(stream, 200, "OK", "application/json; charset=utf-8", metadata_json(&state).as_bytes()),
+        ("POST", "/authserver/authenticate") | ("POST", "/authserver/refresh") => {
+            reply(stream, 200, "OK", "application/json; charset=utf-8", auth_value(&state).as_bytes())
+        }
         ("POST", "/authserver/validate")
         | ("POST", "/authserver/invalidate")
         | ("POST", "/authserver/signout")
-        | ("POST", "/sessionserver/session/minecraft/join") => reply(stream, 204, "No Content", "application/json", b""),
+        | ("POST", "/sessionserver/session/minecraft/join") => {
+            reply(stream, 204, "No Content", "application/json", b"")
+        }
         ("GET", "/sessionserver/session/minecraft/hasJoined") => reply(
             stream,
             200,
@@ -426,13 +382,9 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<Shared>>) {
             )
         }
         _ if method == "GET" && path.starts_with("/textures/") => match &state.texture {
-            Some(texture) if path.trim_start_matches("/textures/") == texture.hash => reply(
-                stream,
-                200,
-                "OK",
-                "image/png",
-                &texture.png,
-            ),
+            Some(texture) if path.trim_start_matches("/textures/") == texture.hash => {
+                reply(stream, 200, "OK", "image/png", &texture.png)
+            }
             _ => not_found(stream),
         },
         _ => not_found(stream),
@@ -453,14 +405,10 @@ mod tests {
     #[test]
     fn texture_rejects_bad_shapes() {
         let mut png = Vec::new();
-        image::RgbaImage::new(64, 64)
-            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
+        image::RgbaImage::new(64, 64).write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
         assert!(texture(&png, "slim").is_some());
         let mut odd = Vec::new();
-        image::RgbaImage::new(10, 10)
-            .write_to(&mut Cursor::new(&mut odd), image::ImageFormat::Png)
-            .unwrap();
+        image::RgbaImage::new(10, 10).write_to(&mut Cursor::new(&mut odd), image::ImageFormat::Png).unwrap();
         assert!(texture(&odd, "default").is_none());
         assert!(texture(b"nope", "default").is_none());
     }

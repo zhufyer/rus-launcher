@@ -23,12 +23,8 @@ struct Slide {
 }
 
 fn slides(app: &App) -> Vec<Slide> {
-    let releases: Vec<String> = app
-        .services
-        .manifest
-        .as_ref()
-        .map(|m| m.releases().map(|v| v.id.clone()).collect())
-        .unwrap_or_default();
+    let releases: Vec<String> =
+        app.services.manifest.as_ref().map(|m| m.releases().map(|v| v.id.clone()).collect()).unwrap_or_default();
     let latest = releases.first().cloned().unwrap_or_else(|| "26.4.1".into());
     let mut out = vec![Slide {
         overline: "Latest update".into(),
@@ -54,7 +50,10 @@ fn slides(app: &App) -> Vec<Slide> {
             overline: "Update".into(),
             title: art.name.to_string(),
             version: art.version.to_string(),
-            text: format!("Minecraft {}. Every release since 1.7 runs here, with Fabric, Quilt, Forge and NeoForge.", art.version),
+            text: format!(
+                "Minecraft {}. Every release since 1.7 runs here, with Fabric, Quilt, Forge and NeoForge.",
+                art.version
+            ),
             horizon: false,
         });
         if out.len() >= 4 {
@@ -113,8 +112,18 @@ fn hero(app: &mut App, ui: &mut Ui) {
     }
     // scrims for the text
     let painter = ui.painter_at(hero);
-    widgets::horizontal_fade(&painter, Rect::from_min_max(hero.min, Pos2::new(hero.left() + hero.width() * 0.62, hero.bottom())), alpha(BG_0, 0.85), alpha(BG_0, 0.0));
-    widgets::vertical_fade(&painter, Rect::from_min_max(Pos2::new(hero.left(), hero.center().y), hero.max), alpha(BG_0, 0.0), alpha(BG_0, 0.6));
+    widgets::horizontal_fade(
+        &painter,
+        Rect::from_min_max(hero.min, Pos2::new(hero.left() + hero.width() * 0.62, hero.bottom())),
+        alpha(BG_0, 0.85),
+        alpha(BG_0, 0.0),
+    );
+    widgets::vertical_fade(
+        &painter,
+        Rect::from_min_max(Pos2::new(hero.left(), hero.center().y), hero.max),
+        alpha(BG_0, 0.0),
+        alpha(BG_0, 0.6),
+    );
     ui.painter().rect_stroke(hero, radius(R_XL), line(LINE_2), StrokeKind::Inside);
 
     let x = hero.left() + 44.0;
@@ -122,9 +131,17 @@ fn hero(app: &mut App, ui: &mut Ui) {
     let over = widgets::galley_spaced(ui, &slide.overline.to_uppercase(), overline(), ACCENT_HI, f32::INFINITY, 1.6);
     let ow = over.size().x;
     ui.painter().galley(Pos2::new(x, y + 5.0), over, ACCENT_HI);
-    let chip = Rect::from_min_size(Pos2::new(x + ow + 12.0, y), widgets::chip_size(ui, &slide.version, false) + Vec2::new(16.0, 0.0));
+    let chip = Rect::from_min_size(
+        Pos2::new(x + ow + 12.0, y),
+        widgets::chip_size(ui, &slide.version, false) + Vec2::new(16.0, 0.0),
+    );
     widgets::glass_chip(ui, chip, &format!("◆ {}", slide.version), None);
-    let installed = app.state.instances.iter().find(|i| i.game_version == slide.version && (i.loader == Loader::Horizon) == slide.horizon).cloned();
+    let installed = app
+        .state
+        .instances
+        .iter()
+        .find(|i| i.game_version == slide.version && (i.loader == Loader::Horizon) == slide.horizon)
+        .cloned();
     if installed.is_some() {
         let r = Rect::from_min_size(Pos2::new(chip.right() + 8.0, y), widgets::chip_size(ui, "In your library", true));
         widgets::glass_chip(ui, r, "In your library", Some(SUCCESS));
@@ -173,7 +190,13 @@ fn hero(app: &mut App, ui: &mut Ui) {
         }
     }
     if slide.horizon {
-        let g = widgets::galley(ui, "Horizon is made by the Horizon Team · not an official Minecraft product", caption(), TEXT_3, f32::INFINITY);
+        let g = widgets::galley(
+            ui,
+            "Horizon is made by the Horizon Team · not an official Minecraft product",
+            caption(),
+            TEXT_3,
+            f32::INFINITY,
+        );
         ui.painter().galley(Pos2::new(x, hero.bottom() - 30.0), g, TEXT_3);
     }
 
@@ -181,7 +204,10 @@ fn hero(app: &mut App, ui: &mut Ui) {
     let rail = Rect::from_min_size(Pos2::new(hero.right() + 18.0, row.top()), Vec2::new(rail_w, height));
     let item_h = ((height - 3.0 * 8.0) / 4.0).min(112.0);
     for (i, s) in list.iter().enumerate().take(4) {
-        let r = Rect::from_min_size(Pos2::new(rail.left(), rail.top() + i as f32 * (item_h + 8.0)), Vec2::new(rail_w, item_h));
+        let r = Rect::from_min_size(
+            Pos2::new(rail.left(), rail.top() + i as f32 * (item_h + 8.0)),
+            Vec2::new(rail_w, item_h),
+        );
         let response = ui.interact(r, Id::new(("slide", i)), Sense::click());
         let hover = ui.ctx().animate_bool_with_time(response.id.with("h"), response.hovered(), D_FAST);
         let active = i == index;
@@ -193,7 +219,14 @@ fn hero(app: &mut App, ui: &mut Ui) {
             crate::ui::paint_cover(ui, thumb, &t, radius(R_MD), 1.0, Color32::WHITE);
         }
         let tx = thumb.right() + 14.0;
-        let g = widgets::galley_spaced(ui, &s.overline.to_uppercase(), semibold(10.5), if active { ACCENT_HI } else { TEXT_3 }, f32::INFINITY, 1.4);
+        let g = widgets::galley_spaced(
+            ui,
+            &s.overline.to_uppercase(),
+            semibold(10.5),
+            if active { ACCENT_HI } else { TEXT_3 },
+            f32::INFINITY,
+            1.4,
+        );
         ui.painter().galley(Pos2::new(tx, r.center().y - 24.0), g, TEXT_3);
         let g = widgets::galley_line(ui, &s.title, semibold(15.0), TEXT_1, r.right() - tx - 10.0);
         ui.painter().galley(Pos2::new(tx, r.center().y - 6.0), g, TEXT_1);
@@ -201,7 +234,10 @@ fn hero(app: &mut App, ui: &mut Ui) {
         ui.painter().galley(Pos2::new(tx, r.center().y + 14.0), g, TEXT_3);
         if active {
             let p = ((now - app.home_slide_since) / SLIDE_SECS).min(1.0) as f32;
-            let bar = Rect::from_min_size(Pos2::new(r.left() + 10.0, r.bottom() - 4.0), Vec2::new((r.width() - 20.0) * p, 2.0));
+            let bar = Rect::from_min_size(
+                Pos2::new(r.left() + 10.0, r.bottom() - 4.0),
+                Vec2::new((r.width() - 20.0) * p, 2.0),
+            );
             ui.painter().rect_filled(bar, radius(1), alpha(ACCENT, 0.8));
         }
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -217,11 +253,19 @@ fn section_title(ui: &mut Ui, title: &str, link: Option<&str>) -> bool {
     ui.painter().galley(Pos2::new(rect.left(), rect.center().y - g.size().y / 2.0), g, TEXT_1);
     if let Some(link) = link {
         let g = widgets::galley(ui, link, body_m(), TEXT_2, f32::INFINITY);
-        let r = Rect::from_min_size(Pos2::new(rect.right() - g.size().x - 20.0, rect.center().y - 12.0), Vec2::new(g.size().x + 20.0, 24.0));
+        let r = Rect::from_min_size(
+            Pos2::new(rect.right() - g.size().x - 20.0, rect.center().y - 12.0),
+            Vec2::new(g.size().x + 20.0, 24.0),
+        );
         let response = ui.interact(r, Id::new(("section-link", title)), Sense::click());
         let color = if response.hovered() { TEXT_1 } else { TEXT_2 };
         ui.painter().galley(Pos2::new(r.left(), r.center().y - g.size().y / 2.0), g, color);
-        icons::paint(ui.painter(), Rect::from_center_size(Pos2::new(r.right() - 6.0, r.center().y), Vec2::splat(12.0)), Icon::ChevronRight, color);
+        icons::paint(
+            ui.painter(),
+            Rect::from_center_size(Pos2::new(r.right() - 6.0, r.center().y), Vec2::splat(12.0)),
+            Icon::ChevronRight,
+            color,
+        );
         return response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
     }
     false
@@ -235,7 +279,13 @@ fn jump_back_in(app: &mut App, ui: &mut Ui) {
     let mut list = app.state.instances.clone();
     list.sort_by_key(|i| std::cmp::Reverse(i.last_played.unwrap_or(i.created)));
     if list.is_empty() {
-        if widgets::empty_state(ui, Icon::Cube, "No instances yet", "An instance is one game: a version, a loader and its own worlds and mods.", Some("New instance")) {
+        if widgets::empty_state(
+            ui,
+            Icon::Cube,
+            "No instances yet",
+            "An instance is one game: a version, a loader and its own worlds and mods.",
+            Some("New instance"),
+        ) {
             let m = Modal::new_instance(app);
             app.open_modal(m);
         }
@@ -253,10 +303,19 @@ fn jump_back_in(app: &mut App, ui: &mut Ui) {
         let lifted = r.translate(Vec2::new(0.0, -3.0 * hover));
         widgets::shadow(ui.painter(), lifted, R_LG, 0.6 + hover * 0.6);
         crate::ui::paint_instance_art(app, ui, lifted, inst, radius(R_LG), 1.0 + 0.05 * hover);
-        widgets::vertical_fade(ui.painter(), Rect::from_min_max(Pos2::new(lifted.left(), lifted.center().y - 20.0), lifted.max), alpha(BG_0, 0.0), alpha(BG_0, 0.92));
+        widgets::vertical_fade(
+            ui.painter(),
+            Rect::from_min_max(Pos2::new(lifted.left(), lifted.center().y - 20.0), lifted.max),
+            alpha(BG_0, 0.0),
+            alpha(BG_0, 0.92),
+        );
         ui.painter().rect_stroke(lifted, radius(R_LG), line(mix(LINE_2, LINE_3, hover)), StrokeKind::Inside);
         if app.state.selected == Some(inst.id) {
-            let label = if matches!(app.session(inst.id), Some(crate::services::Session::Running { .. })) { "Playing" } else { "Selected" };
+            let label = if matches!(app.session(inst.id), Some(crate::services::Session::Running { .. })) {
+                "Playing"
+            } else {
+                "Selected"
+            };
             let s = widgets::chip_size(ui, label, false);
             widgets::glass_chip(ui, Rect::from_min_size(lifted.min + Vec2::new(12.0, 12.0), s), label, None);
         }
@@ -266,10 +325,18 @@ fn jump_back_in(app: &mut App, ui: &mut Ui) {
         let g = widgets::galley_line(ui, &sub, caption(), TEXT_2, w - 70.0);
         ui.painter().galley(Pos2::new(lifted.left() + 16.0, lifted.bottom() - 24.0), g, TEXT_2);
         // round play button
-        let play = Rect::from_center_size(Pos2::new(lifted.right() - 34.0, lifted.bottom() - 34.0), Vec2::splat(40.0 + 2.0 * hover));
+        let play = Rect::from_center_size(
+            Pos2::new(lifted.right() - 34.0, lifted.bottom() - 34.0),
+            Vec2::splat(40.0 + 2.0 * hover),
+        );
         let pr = ui.interact(play, Id::new(("jump-play", inst.id)), Sense::click());
         ui.painter().circle_filled(play.center(), play.width() / 2.0, mix(ACCENT, ACCENT_HI, hover));
-        icons::paint(ui.painter(), Rect::from_center_size(play.center() + Vec2::new(1.5, 0.0), Vec2::splat(15.0)), Icon::Play, Color32::WHITE);
+        icons::paint(
+            ui.painter(),
+            Rect::from_center_size(play.center() + Vec2::new(1.5, 0.0), Vec2::splat(15.0)),
+            Icon::Play,
+            Color32::WHITE,
+        );
         if pr.on_hover_text(format!("Play {}", inst.name)).clicked() {
             services::play(app, inst.id, Join::None);
         } else if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -310,7 +377,10 @@ fn trending(app: &mut App, ui: &mut Ui) {
     let (grid, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), rows as f32 * (h + gap)), Sense::hover());
     let installed: Vec<String> = selected.content.values().map(|m| m.project_id.clone()).collect();
     for i in 0..cols * rows {
-        let r = Rect::from_min_size(Pos2::new(grid.left() + (i % cols) as f32 * (w + gap), grid.top() + (i / cols) as f32 * (h + gap)), Vec2::new(w, h));
+        let r = Rect::from_min_size(
+            Pos2::new(grid.left() + (i % cols) as f32 * (w + gap), grid.top() + (i / cols) as f32 * (h + gap)),
+            Vec2::new(w, h),
+        );
         let Some(hit) = hits.as_ref().and_then(|list| list.get(i)).cloned() else {
             if hits.is_none() {
                 widgets::skeleton(ui.painter(), r, R_LG, app.now());
@@ -326,11 +396,18 @@ fn trending(app: &mut App, ui: &mut Ui) {
         ui.painter().galley(Pos2::new(icon.right() + 12.0, r.top() + 14.0), g, TEXT_1);
         let g = widgets::galley_line(ui, &hit.description, caption(), TEXT_3, w - 84.0);
         ui.painter().galley(Pos2::new(icon.right() + 12.0, r.top() + 34.0), g, TEXT_3);
-        let g = widgets::galley(ui, &format!("↓ {}", rus_core::modrinth::short_count(hit.downloads)), caption(), TEXT_3, f32::INFINITY);
+        let g = widgets::galley(
+            ui,
+            &format!("↓ {}", rus_core::modrinth::short_count(hit.downloads)),
+            caption(),
+            TEXT_3,
+            f32::INFINITY,
+        );
         ui.painter().galley(Pos2::new(r.left() + 14.0, r.bottom() - 26.0), g, TEXT_3);
         let has = installed.contains(&hit.project_id);
         let b = Rect::from_min_size(Pos2::new(r.right() - 78.0, r.bottom() - 36.0), Vec2::new(66.0, 26.0));
-        let busy = app.services.install_busy(selected.id, &hit.project_id) || app.services.planning.as_deref() == Some(hit.project_id.as_str());
+        let busy = app.services.install_busy(selected.id, &hit.project_id)
+            || app.services.planning.as_deref() == Some(hit.project_id.as_str());
         let button = if has {
             Button::new("Added").icon(Icon::Check).size(Size::Sm).enabled(false)
         } else {

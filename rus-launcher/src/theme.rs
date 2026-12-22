@@ -1,5 +1,7 @@
 //! Design tokens of the "Obsidian" system (prototype/css/tokens.css), ported
-//! one for one, plus the egui style that follows from them.
+//! one for one, plus the egui style that follows from them. The whole token
+//! set is kept even where a screen does not use a step yet.
+#![allow(dead_code)]
 
 use std::sync::Arc;
 
@@ -89,7 +91,7 @@ pub fn radius(r: u8) -> CornerRadius {
 }
 
 pub fn line(color: Color32) -> Stroke {
-    Stroke::new(1.0, color)
+    Stroke::new(1.0_f32, color)
 }
 
 /// The loader's identity colour.
@@ -177,11 +179,7 @@ pub fn install(ctx: &egui::Context) {
     fonts.font_data.insert("inter-md".into(), Arc::new(FontData::from_static(FONT_MEDIUM)));
     fonts.font_data.insert("inter-sb".into(), Arc::new(FontData::from_static(FONT_SEMIBOLD)));
     // keep egui's own fonts behind Inter for symbols and scripts Inter lacks
-    let fallback: Vec<String> = fonts
-        .families
-        .get(&FontFamily::Proportional)
-        .cloned()
-        .unwrap_or_default();
+    let fallback: Vec<String> = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let chain = |first: &str| {
         let mut list = vec![first.to_string()];
         list.extend(fallback.iter().cloned());
@@ -222,17 +220,13 @@ pub fn install(ctx: &egui::Context) {
         v.override_text_color = Some(TEXT_1);
         v.hyperlink_color = ACCENT_HI;
         v.selection.bg_fill = ACCENT_TINT_2;
-        v.selection.stroke = Stroke::new(1.0, ACCENT);
+        v.selection.stroke = Stroke::new(1.0_f32, ACCENT);
         v.window_corner_radius = radius(R_LG);
         v.menu_corner_radius = radius(R_MD);
         v.window_stroke = line(LINE_2);
-        v.popup_shadow = egui::epaint::Shadow {
-            offset: [0, 8],
-            blur: 24,
-            spread: 0,
-            color: Color32::from_black_alpha(150),
-        };
-        v.text_cursor.stroke = Stroke::new(1.5, ACCENT);
+        v.popup_shadow =
+            egui::epaint::Shadow { offset: [0, 8], blur: 24, spread: 0, color: Color32::from_black_alpha(150) };
+        v.text_cursor.stroke = Stroke::new(1.5_f32, ACCENT);
         for w in [
             &mut v.widgets.noninteractive,
             &mut v.widgets.inactive,
@@ -242,17 +236,17 @@ pub fn install(ctx: &egui::Context) {
         ] {
             w.corner_radius = radius(R_SM);
             w.bg_stroke = line(LINE_2);
-            w.fg_stroke = Stroke::new(1.0, TEXT_2);
+            w.fg_stroke = Stroke::new(1.0_f32, TEXT_2);
         }
         v.widgets.inactive.bg_fill = BG_3;
         v.widgets.inactive.weak_bg_fill = BG_3;
         v.widgets.hovered.bg_fill = BG_4;
         v.widgets.hovered.weak_bg_fill = BG_4;
-        v.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT_1);
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT_1);
         v.widgets.active.bg_fill = BG_5;
         v.widgets.active.weak_bg_fill = BG_5;
         v.widgets.noninteractive.bg_fill = BG_2;
-        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_2);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT_2);
         v.widgets.noninteractive.bg_stroke = line(LINE_1);
     });
 }

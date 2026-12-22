@@ -205,8 +205,7 @@ fn library_key(name: &str) -> String {
 impl VersionJson {
     pub fn read(path: &Path) -> Result<Self> {
         let bytes = std::fs::read(path).at(path)?;
-        serde_json::from_slice(&bytes)
-            .map_err(|e| Error::Parse(format!("{} could not be read ({e}).", path.display())))
+        serde_json::from_slice(&bytes).map_err(|e| Error::Parse(format!("{} could not be read ({e}).", path.display())))
     }
 
     pub fn write(&self, path: &Path) -> Result<()> {
@@ -251,11 +250,7 @@ impl VersionJson {
             id: kept_id,
             inherits_from: parent.inherits_from,
             kind: self.kind.or(parent.kind),
-            main_class: if self.main_class.is_empty() {
-                parent.main_class
-            } else {
-                self.main_class
-            },
+            main_class: if self.main_class.is_empty() { parent.main_class } else { self.main_class },
             minecraft_arguments: self.minecraft_arguments.or(parent.minecraft_arguments),
             arguments,
             libraries,
@@ -293,9 +288,7 @@ impl VersionJson {
                             .and_then(|c| c.get(&classifier))
                             .cloned();
                         let fallback_name = format!("{}:{}", lib.name, classifier);
-                        if let Some(resolved) =
-                            resolve_one(lib, artifact.as_ref(), &fallback_name, libraries_dir)
-                        {
+                        if let Some(resolved) = resolve_one(lib, artifact.as_ref(), &fallback_name, libraries_dir) {
                             out.push(ResolvedLibrary {
                                 native: true,
                                 exclude: lib.extract.as_ref().map(|e| e.exclude.clone()).unwrap_or_default(),
@@ -305,10 +298,7 @@ impl VersionJson {
                     }
                 }
                 // a natives-only entry has no main artifact
-                let has_main = lib
-                    .downloads
-                    .as_ref()
-                    .is_some_and(|d| d.artifact.is_some());
+                let has_main = lib.downloads.as_ref().is_some_and(|d| d.artifact.is_some());
                 if !has_main {
                     continue;
                 }
@@ -327,10 +317,7 @@ impl VersionJson {
     /// The client jar to run: our own version folder, or the one an old Forge
     /// profile names, or the version we inherit from.
     pub fn client_jar_id(&self) -> String {
-        self.jar
-            .clone()
-            .or_else(|| self.inherits_from.clone())
-            .unwrap_or_else(|| self.id.clone())
+        self.jar.clone().or_else(|| self.inherits_from.clone()).unwrap_or_else(|| self.id.clone())
     }
 
     /// JVM arguments with `${...}` filled in. Versions from before 1.13 have
@@ -364,19 +351,19 @@ impl VersionJson {
             }
         }
         match &self.minecraft_arguments {
-            Some(line) => line
-                .split_whitespace()
-                .map(|part| substitute(part, vars))
-                .collect(),
+            Some(line) => line.split_whitespace().map(|part| substitute(part, vars)).collect(),
             None => Vec::new(),
         }
     }
 }
 
-fn resolve_one(lib: &Library, artifact: Option<&Artifact>, name: &str, libraries_dir: &Path) -> Option<ResolvedLibrary> {
-    let rel = artifact
-        .and_then(|a| a.path.clone())
-        .or_else(|| maven_path(name))?;
+fn resolve_one(
+    lib: &Library,
+    artifact: Option<&Artifact>,
+    name: &str,
+    libraries_dir: &Path,
+) -> Option<ResolvedLibrary> {
+    let rel = artifact.and_then(|a| a.path.clone()).or_else(|| maven_path(name))?;
     let path = libraries_dir.join(&rel);
     let (url, sha1, size) = match artifact {
         Some(a) => (a.url.clone().unwrap_or_default(), a.sha1.clone(), a.size),
@@ -386,17 +373,8 @@ fn resolve_one(lib: &Library, artifact: Option<&Artifact>, name: &str, libraries
             (format!("{base}{rel}"), lib.sha1.clone(), lib.size)
         }
     };
-    let download = if url.is_empty() {
-        None
-    } else {
-        Some(Download::new(url, &path).sha1(sha1.as_deref()).size(size))
-    };
-    Some(ResolvedLibrary {
-        path,
-        download,
-        native: false,
-        exclude: Vec::new(),
-    })
+    let download = if url.is_empty() { None } else { Some(Download::new(url, &path).sha1(sha1.as_deref()).size(size)) };
+    Some(ResolvedLibrary { path, download, native: false, exclude: Vec::new() })
 }
 
 /// Replaces every `${name}` in `text` with its value; unknown names stay.
@@ -471,11 +449,7 @@ mod tests {
     use super::*;
 
     fn linux() -> Os {
-        Os {
-            name: "linux",
-            arch: "x86_64",
-            version: String::new(),
-        }
+        Os { name: "linux", arch: "x86_64", version: String::new() }
     }
 
     #[test]
@@ -553,8 +527,7 @@ mod tests {
         let jvm = v.jvm_arguments(&linux(), &Features::default(), &vars);
         assert_eq!(jvm, vec!["-Djava.library.path=/n", "-cp", "a:b"]);
         // quick play: the flag comes in once the feature is on and the value is known
-        let mut f = Features::default();
-        f.quick_play_multiplayer = true;
+        let f = Features { quick_play_multiplayer: true, ..Default::default() };
         vars.insert("quickPlayMultiplayer", "mc.example.net:25565".to_string());
         let game = v.game_arguments(&linux(), &f, &vars);
         assert_eq!(&game[4..], &["--quickPlayMultiplayer", "mc.example.net:25565"]);
@@ -570,10 +543,8 @@ mod tests {
         assert_eq!(merged.java_major(), 25);
         assert_eq!(merged.inherits_from, None);
         let libs = merged.resolve_libraries(Path::new("/l"), &linux(), &Features::default());
-        let names: Vec<String> = libs
-            .iter()
-            .map(|l| l.path.file_name().unwrap().to_string_lossy().to_string())
-            .collect();
+        let names: Vec<String> =
+            libs.iter().map(|l| l.path.file_name().unwrap().to_string_lossy().to_string()).collect();
         // Fabric's asm 9.9 wins over Mojang's 9.6
         assert!(names.contains(&"asm-9.9.jar".to_string()));
         assert!(!names.contains(&"asm-9.6.jar".to_string()));
@@ -587,7 +558,8 @@ mod tests {
 
     #[test]
     fn legacy_natives_and_arguments() {
-        let v: VersionJson = serde_json::from_str(r#"{
+        let v: VersionJson = serde_json::from_str(
+            r#"{
           "id": "1.8.9", "mainClass": "net.minecraft.client.main.Main",
           "minecraftArguments": "--username ${auth_player_name} --assetIndex ${assets_index_name}",
           "assets": "1.8",
@@ -599,7 +571,9 @@ mod tests {
               "natives-linux": {"path": "p/l.jar", "sha1": "1", "size": 1, "url": "https://l/l.jar"},
               "natives-windows-64": {"path": "p/w64.jar", "sha1": "2", "size": 1, "url": "https://l/w.jar"}}}
           }]
-        }"#).unwrap();
+        }"#,
+        )
+        .unwrap();
         let libs = v.resolve_libraries(Path::new("/l"), &linux(), &Features::default());
         assert_eq!(libs.len(), 1);
         assert!(libs[0].native);
@@ -614,9 +588,7 @@ mod tests {
             v.game_arguments(&linux(), &Features::default(), &vars),
             vec!["--username", "Alex", "--assetIndex", "1.8"]
         );
-        assert!(v
-            .jvm_arguments(&linux(), &Features::default(), &HashMap::new())
-            .contains(&"-cp".to_string()));
+        assert!(v.jvm_arguments(&linux(), &Features::default(), &HashMap::new()).contains(&"-cp".to_string()));
         assert_eq!(v.java_major(), 8);
         assert_eq!(v.assets_id(), "1.8");
     }

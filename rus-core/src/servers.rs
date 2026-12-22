@@ -155,8 +155,8 @@ pub fn ping(address: &str) -> Result<Status> {
         .next()
         .ok_or_else(|| Error::Offline(format!("{host} has no address")))?;
     let started = Instant::now();
-    let mut stream = TcpStream::connect_timeout(&target, Duration::from_secs(4))
-        .map_err(|e| Error::Offline(e.to_string()))?;
+    let mut stream =
+        TcpStream::connect_timeout(&target, Duration::from_secs(4)).map_err(|e| Error::Offline(e.to_string()))?;
     let latency = started.elapsed().as_millis() as u32;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(4)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(4)));

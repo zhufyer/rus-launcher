@@ -45,7 +45,12 @@ fn hero(app: &mut App, ui: &mut Ui, inst: &Instance) {
     let painter = ui.painter_at(rect);
     crate::ui::paint_instance_art(app, ui, rect, inst, egui::CornerRadius::ZERO, 1.04);
     widgets::vertical_fade(&painter, rect, alpha(BG_1, 0.25), BG_1);
-    widgets::horizontal_fade(&painter, Rect::from_min_max(rect.min, Pos2::new(rect.left() + rect.width() * 0.6, rect.bottom())), alpha(BG_1, 0.85), alpha(BG_1, 0.0));
+    widgets::horizontal_fade(
+        &painter,
+        Rect::from_min_max(rect.min, Pos2::new(rect.left() + rect.width() * 0.6, rect.bottom())),
+        alpha(BG_1, 0.85),
+        alpha(BG_1, 0.0),
+    );
     let x = rect.left() + PAGE_PAD;
     let mut y = rect.top() + 52.0;
     // chips
@@ -84,14 +89,25 @@ fn hero(app: &mut App, ui: &mut Ui, inst: &Instance) {
         app.open_modal(m);
     }
     let folder = Rect::from_min_size(Pos2::new(er.right() + 8.0, y + 7.0), Vec2::splat(38.0));
-    if Button::new("").icon(Icon::Folder).show_at(ui, folder, Id::new("hero-folder")).on_hover_text("Open folder").clicked() {
+    if Button::new("")
+        .icon(Icon::Folder)
+        .show_at(ui, folder, Id::new("hero-folder"))
+        .on_hover_text("Open folder")
+        .clicked()
+    {
         let p = inst.path(&app.root);
         let _ = std::fs::create_dir_all(&p);
         let _ = rus_core::paths::open(&p.to_string_lossy());
     }
     let pin = Rect::from_min_size(Pos2::new(folder.right() + 8.0, y + 7.0), Vec2::splat(38.0));
     let pinned = app.state.is_pinned(inst.id);
-    if Button::new("").icon(Icon::Pin).kind(if pinned { widgets::Kind::Success } else { widgets::Kind::Secondary }).show_at(ui, pin, Id::new("hero-pin")).on_hover_text(if pinned { "Unpin from dock" } else { "Pin to dock" }).clicked() {
+    if Button::new("")
+        .icon(Icon::Pin)
+        .kind(if pinned { widgets::Kind::Success } else { widgets::Kind::Secondary })
+        .show_at(ui, pin, Id::new("hero-pin"))
+        .on_hover_text(if pinned { "Unpin from dock" } else { "Pin to dock" })
+        .clicked()
+    {
         if !app.state.toggle_pin(inst.id) {
             app.toast_info("The dock is full", "Five instances at most. Unpin one first.");
         }
@@ -104,7 +120,7 @@ fn hero(app: &mut App, ui: &mut Ui, inst: &Instance) {
         ("Last played", widgets::ago(inst.last_played)),
         ("On disk", disk.map(widgets::bytes_label).unwrap_or_else(|| "…".into())),
     ];
-    let tw = 136.0;
+    let tw = 164.0;
     let mut tx = rect.right() - PAGE_PAD - tiles.len() as f32 * (tw + 10.0) + 10.0;
     for (label, value) in tiles {
         let t = Rect::from_min_size(Pos2::new(tx, rect.top() + 88.0), Vec2::new(tw, 72.0));
@@ -118,15 +134,28 @@ fn hero(app: &mut App, ui: &mut Ui, inst: &Instance) {
     }
     // facts line
     let memory = inst.memory_mb.unwrap_or(app.state.settings.memory_mb);
-    let java = if inst.loader == Loader::Horizon { "Rust engine".to_string() } else { format!("Java {}", java_for(&inst.game_version)) };
+    let java = if inst.loader == Loader::Horizon {
+        "Rust engine".to_string()
+    } else {
+        format!("Java {}", java_for(&inst.game_version))
+    };
     let path = inst.path(&app.root);
-    let facts = [(Icon::Cup, java), (Icon::Gauge, format!("{} GB", (memory as f32 / 1024.0 * 10.0).round() / 10.0)), (Icon::Folder, path.display().to_string())];
+    let facts = [
+        (Icon::Cup, java),
+        (Icon::Gauge, format!("{} GB", (memory as f32 / 1024.0 * 10.0).round() / 10.0)),
+        (Icon::Folder, path.display().to_string()),
+    ];
     let mut fx = rect.right() - PAGE_PAD;
     for (icon, text) in facts.iter().rev() {
         let g = widgets::galley_line(ui, text, small(), TEXT_3, 300.0);
         fx -= g.size().x;
         ui.painter().galley(Pos2::new(fx, play.center().y - g.size().y / 2.0), g, TEXT_3);
-        icons::paint(ui.painter(), Rect::from_center_size(Pos2::new(fx - 12.0, play.center().y), Vec2::splat(14.0)), *icon, TEXT_3);
+        icons::paint(
+            ui.painter(),
+            Rect::from_center_size(Pos2::new(fx - 12.0, play.center().y), Vec2::splat(14.0)),
+            *icon,
+            TEXT_3,
+        );
         fx -= 34.0;
     }
 }
@@ -151,9 +180,13 @@ pub fn java_for(version: &str) -> u32 {
 fn tabs(app: &mut App, ui: &mut Ui, inst: &Instance) {
     let count = |kind| app.instance_ui.scans.get(&(inst.id, kind)).map(|v: &Vec<Item>| v.len());
     let horizon = inst.loader == Loader::Horizon;
-    let mods = if horizon { app.services.horizon.mods.get(&inst.id).map(|m| m.len()) } else { count(Kind::Mods).map(|n| n + inst.pending.iter().filter(|p| p.kind == "mod").count()) };
+    let mods = if horizon {
+        app.services.horizon.mods.get(&inst.id).map(|m| m.len())
+    } else {
+        count(Kind::Mods).map(|n| n + inst.pending.iter().filter(|p| p.kind == "mod").count())
+    };
     let worlds = app.instance_ui.worlds.get(&inst.id).map(|w| w.len());
-    let list: Vec<(InstanceTab, &str, Option<usize>)> = vec![
+    let mut list: Vec<(InstanceTab, &str, Option<usize>)> = vec![
         (InstanceTab::Overview, "Overview", None),
         (InstanceTab::Content(Kind::Mods), "Mods", mods),
         (InstanceTab::Content(Kind::ResourcePacks), "Resource packs", count(Kind::ResourcePacks)),
@@ -161,6 +194,10 @@ fn tabs(app: &mut App, ui: &mut Ui, inst: &Instance) {
         (InstanceTab::Servers, "Servers", Some(inst.servers.len())),
         (InstanceTab::Worlds, "Worlds", worlds),
     ];
+    if horizon {
+        // Horizon keeps packs inside its own launcher's data; Rus shows its mods, servers and worlds.
+        list.retain(|(t, _, _)| !matches!(t, InstanceTab::Content(Kind::ResourcePacks | Kind::ShaderPacks)));
+    }
     let current = app.instance_ui.tab.unwrap_or(InstanceTab::Overview);
     let selected = list.iter().position(|(t, _, _)| *t == current).unwrap_or(0);
     let items: Vec<(&str, Option<usize>)> = list.iter().map(|(_, l, c)| (*l, *c)).collect();
@@ -215,11 +252,15 @@ fn overview(app: &mut App, ui: &mut Ui, inst: &Instance) {
                 } else if let Some(t) = crate::ui::version_icon(app, &inst.game_version) {
                     crate::ui::paint_cover(ui, icon, &t, radius(R_MD), 1.0, Color32::WHITE);
                 }
-                let g = widgets::galley(ui, &format!("Minecraft {}", inst.game_version), title(), TEXT_1, f32::INFINITY);
+                let g =
+                    widgets::galley(ui, &format!("Minecraft {}", inst.game_version), title(), TEXT_1, f32::INFINITY);
                 ui.painter().galley(Pos2::new(icon.right() + 14.0, r.top() + 8.0), g, TEXT_1);
                 let loader = match (&inst.loader, &inst.loader_version) {
                     (Loader::Vanilla, _) => "Vanilla, no mod loader".to_string(),
-                    (Loader::Horizon, _) => format!("Horizon {}", inst.horizon.as_ref().and_then(|h| h.version.clone()).unwrap_or_else(|| "latest".into())),
+                    (Loader::Horizon, _) => format!(
+                        "Horizon {}",
+                        inst.horizon.as_ref().and_then(|h| h.version.clone()).unwrap_or_else(|| "latest".into())
+                    ),
                     (l, Some(v)) => format!("{} {v}", l.label()),
                     (l, None) => format!("{} · newest stable", l.label()),
                 };
@@ -228,36 +269,55 @@ fn overview(app: &mut App, ui: &mut Ui, inst: &Instance) {
                 ui.add_space(10.0);
                 let status = match &inst.installed_profile {
                     Some(p) => (Tone::Success, format!("Installed ({p}). Play starts straight away.")),
+                    None if inst.loader == Loader::Horizon => (
+                        Tone::Info,
+                        "First play installs Horizon's launcher from its signed GitHub release, then vanilla 26.4.1 for Horizon to build from.".into(),
+                    ),
                     None => (Tone::Info, "Downloads on first play: game, libraries, assets and Java if needed.".into()),
                 };
                 widgets::para(ui, &status.1, small(), status.0.color());
             });
-            ui.add_space(gap);
-            panel(ui, "Content health", |ui| {
-                let all: Vec<Item> = Kind::ALL.iter().flat_map(|k| app.instance_ui.scans.get(&(inst.id, *k)).cloned().unwrap_or_default()).collect();
-                let off = all.iter().filter(|i| !i.enabled).count();
-                let updates = app.services.updates.keys().filter(|(i, _)| *i == inst.id).count();
-                let pending = inst.pending.len();
-                let rows = [
-                    (Icon::Refresh, format!("{updates} update{} available", if updates == 1 { "" } else { "s" }), if updates > 0 { WARNING } else { TEXT_2 }),
-                    (Icon::Close, format!("{off} item{} switched off", if off == 1 { "" } else { "s" }), TEXT_2),
-                    (Icon::Download, format!("{pending} listed from an older version, not downloaded"), if pending > 0 { INFO } else { TEXT_2 }),
-                ];
-                for (icon, text, color) in rows {
-                    ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-                        icons::paint(ui.painter(), r, icon, color);
-                        widgets::para(ui, &text, body(), color);
-                    });
-                }
-                ui.add_space(8.0);
-                if inst.loader != Loader::Horizon {
-                    let busy = app.services.update_job.busy();
-                    if Button::new("Check for updates").icon(Icon::Refresh).size(Size::Sm).busy(busy).show(ui).clicked() && !busy {
-                        services::check_updates(app, inst.id);
+            if inst.loader != Loader::Horizon {
+                ui.add_space(gap);
+                panel(ui, "Content health", |ui| {
+                    let all: Vec<Item> = Kind::ALL
+                        .iter()
+                        .flat_map(|k| app.instance_ui.scans.get(&(inst.id, *k)).cloned().unwrap_or_default())
+                        .collect();
+                    let off = all.iter().filter(|i| !i.enabled).count();
+                    let updates = app.services.updates.keys().filter(|(i, _)| *i == inst.id).count();
+                    let pending = inst.pending.len();
+                    let rows = [
+                        (
+                            Icon::Refresh,
+                            format!("{updates} update{} available", if updates == 1 { "" } else { "s" }),
+                            if updates > 0 { WARNING } else { TEXT_2 },
+                        ),
+                        (Icon::Close, format!("{off} item{} switched off", if off == 1 { "" } else { "s" }), TEXT_2),
+                        (
+                            Icon::Download,
+                            format!("{pending} listed from an older version, not downloaded"),
+                            if pending > 0 { INFO } else { TEXT_2 },
+                        ),
+                    ];
+                    for (icon, text, color) in rows {
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                            icons::paint(ui.painter(), r, icon, color);
+                            widgets::para(ui, &text, body(), color);
+                        });
                     }
-                }
-            });
+                    ui.add_space(8.0);
+                    if inst.loader != Loader::Horizon {
+                        let busy = app.services.update_job.busy();
+                        if Button::new("Check for updates").icon(Icon::Refresh).size(Size::Sm).busy(busy).show(ui).clicked()
+                            && !busy
+                        {
+                            services::check_updates(app, inst.id);
+                        }
+                    }
+                });
+            }
         });
         ui.vertical(|ui| {
             ui.set_width(col);
@@ -325,7 +385,13 @@ fn content(app: &mut App, ui: &mut Ui, inst: &Instance, kind: Kind) {
             return;
         }
     } else if kind == Kind::Mods && inst.loader == Loader::Vanilla {
-        if widgets::empty_state(ui, Icon::Puzzle, "Vanilla runs no mods", "Mods need a loader. Make a Fabric copy of this instance: same worlds and settings, with Fabric.", Some("Make a Fabric copy")) {
+        if widgets::empty_state(
+            ui,
+            Icon::Puzzle,
+            "Vanilla runs no mods",
+            "Mods need a loader. Make a Fabric copy of this instance: same worlds and settings, with Fabric.",
+            Some("Make a Fabric copy"),
+        ) {
             let root = app.root.clone();
             match app.state.duplicate(&root, inst.id) {
                 Ok(id) => {
@@ -371,11 +437,23 @@ fn content(app: &mut App, ui: &mut Ui, inst: &Instance, kind: Kind) {
             if Button::new("Add").enabled(can).busy(app.services.plan_job.busy()).show(ui).clicked() {
                 add_by_name(app, inst, kind);
             }
-            let r = Field::new(&mut app.instance_ui.add_name, Id::new("content-add")).hint(&format!("Add a {} by name", kind.singular())).icon(Icon::Plus).width(240.0).show(ui);
+            let r = Field::new(&mut app.instance_ui.add_name, Id::new("content-add"))
+                .hint(&format!("Add a {} by name", kind.singular()))
+                .icon(Icon::Plus)
+                .width(290.0)
+                .show(ui);
             if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 add_by_name(app, inst, kind);
             }
-            if kind == Kind::Mods && Button::new("").icon(Icon::Refresh).width(38.0).busy(app.services.update_job.busy()).show(ui).on_hover_text("Check for updates").clicked() {
+            if kind == Kind::Mods
+                && Button::new("")
+                    .icon(Icon::Refresh)
+                    .width(38.0)
+                    .busy(app.services.update_job.busy())
+                    .show(ui)
+                    .on_hover_text("Check for updates")
+                    .clicked()
+            {
                 services::check_updates(app, inst.id);
             }
         });
@@ -389,18 +467,28 @@ fn content(app: &mut App, ui: &mut Ui, inst: &Instance, kind: Kind) {
         .cloned()
         .unwrap_or_default()
         .into_iter()
-        .filter(|i| filter.is_empty() || i.title().to_lowercase().contains(&filter) || i.file_name.to_lowercase().contains(&filter))
+        .filter(|i| {
+            filter.is_empty()
+                || i.title().to_lowercase().contains(&filter)
+                || i.file_name.to_lowercase().contains(&filter)
+        })
         .collect();
-    let pending: Vec<rus_core::instance::Pending> = inst.pending.iter().filter(|p| p.kind == kind.project_type()).cloned().collect();
+    let pending: Vec<rus_core::instance::Pending> =
+        inst.pending.iter().filter(|p| p.kind == kind.project_type()).cloned().collect();
     // installs in flight for this instance
-    let busy: Vec<String> = app.services.installs.iter().filter(|j| j.instance == inst.id).map(|j| j.title.clone()).collect();
+    let busy: Vec<String> =
+        app.services.installs.iter().filter(|j| j.instance == inst.id).map(|j| j.title.clone()).collect();
     if items.is_empty() && pending.is_empty() && busy.is_empty() {
         let text = if filter.is_empty() {
-            format!("Find {} on Browse, add one by name above, or drop files into the {} folder.", kind.label().to_lowercase(), kind.folder())
+            format!(
+                "Find {} on Browse, add one by name above, or drop files into the {} folder.",
+                kind.label().to_lowercase(),
+                kind.folder()
+            )
         } else {
             "Nothing matches the filter.".into()
         };
-        if widgets::empty_state(ui, Icon::Cube, &format!("No {} yet", kind.label().to_lowercase()), &text, None) {}
+        let _ = widgets::empty_state(ui, Icon::Cube, &format!("No {} yet", kind.label().to_lowercase()), &text, None);
         return;
     }
     // header row
@@ -413,7 +501,12 @@ fn content(app: &mut App, ui: &mut Ui, inst: &Instance, kind: Kind) {
     egui::Frame::NONE.fill(BG_2).stroke(line(LINE_1)).corner_radius(radius(R_LG)).show(ui, |ui| {
         for title in &busy {
             let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::hover());
-            widgets::spinner(ui.painter(), Rect::from_center_size(Pos2::new(r.left() + 40.0, r.center().y), Vec2::splat(18.0)), ACCENT, ui.input(|i| i.time));
+            widgets::spinner(
+                ui.painter(),
+                Rect::from_center_size(Pos2::new(r.left() + 40.0, r.center().y), Vec2::splat(18.0)),
+                ACCENT,
+                ui.input(|i| i.time),
+            );
             let g = widgets::galley(ui, &format!("Installing {title}…"), body_m(), TEXT_2, f32::INFINITY);
             ui.painter().galley(Pos2::new(r.left() + 134.0, r.center().y - g.size().y / 2.0), g, TEXT_2);
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
@@ -424,10 +517,20 @@ fn content(app: &mut App, ui: &mut Ui, inst: &Instance, kind: Kind) {
             crate::ui::paint_project_icon(app, ui, icon, p.icon_url.as_deref(), &p.title);
             let g = widgets::galley(ui, &p.title, semibold(15.0), TEXT_2, f32::INFINITY);
             ui.painter().galley(Pos2::new(r.left() + 134.0, r.top() + 12.0), g, TEXT_2);
-            let g = widgets::galley_line(ui, "Listed by an older Rus Launcher, never downloaded.", small(), TEXT_3, r.width() * 0.5);
+            let g = widgets::galley_line(
+                ui,
+                "Listed by an older Rus Launcher, never downloaded.",
+                small(),
+                TEXT_3,
+                r.width() * 0.5,
+            );
             ui.painter().galley(Pos2::new(r.left() + 134.0, r.top() + 36.0), g, TEXT_3);
             let b = Rect::from_min_size(Pos2::new(r.right() - 190.0, r.center().y - 15.0), Vec2::new(90.0, 30.0));
-            if Button::primary("Install").size(Size::Sm).show_at(ui, b, Id::new(("pending", p.title.as_str()))).clicked() {
+            if Button::primary("Install")
+                .size(Size::Sm)
+                .show_at(ui, b, Id::new(("pending", p.title.as_str())))
+                .clicked()
+            {
                 match &p.slug {
                     Some(slug) => services::plan_install(app, inst.id, kind, slug.clone(), None),
                     None => {
@@ -437,7 +540,8 @@ fn content(app: &mut App, ui: &mut Ui, inst: &Instance, kind: Kind) {
                 }
             }
             let x = Rect::from_min_size(Pos2::new(r.right() - 90.0, r.center().y - 15.0), Vec2::new(70.0, 30.0));
-            if Button::ghost("Forget").size(Size::Sm).show_at(ui, x, Id::new(("pending-x", p.title.as_str()))).clicked() {
+            if Button::ghost("Forget").size(Size::Sm).show_at(ui, x, Id::new(("pending-x", p.title.as_str()))).clicked()
+            {
                 let title = p.title.clone();
                 if let Some(i) = app.state.instance_mut(inst.id) {
                     i.pending.retain(|q| q.title != title);
@@ -456,7 +560,10 @@ fn content_row(app: &mut App, ui: &mut Ui, inst: &Instance, kind: Kind, item: &I
     let hover = ui.ctx().animate_bool_with_time(response.id.with(&item.key), response.hovered(), D_FAST);
     ui.painter().rect_filled(r.shrink(2.0), radius(R_MD), alpha(BG_3, hover));
     if divider {
-        ui.painter().line_segment([r.left_bottom() + Vec2::new(18.0, 0.0), r.right_bottom() - Vec2::new(18.0, 0.0)], line(LINE_1));
+        ui.painter().line_segment(
+            [r.left_bottom() + Vec2::new(18.0, 0.0), r.right_bottom() - Vec2::new(18.0, 0.0)],
+            line(LINE_1),
+        );
     }
     let dim = if item.enabled { 1.0 } else { 0.5 };
     // switch
@@ -481,10 +588,20 @@ fn content_row(app: &mut App, ui: &mut Ui, inst: &Instance, kind: Kind, item: &I
     let g = widgets::galley_line(ui, &title, semibold(15.0), alpha(TEXT_1, dim), name_w * 0.6);
     let gw = g.size().x;
     ui.painter().galley(Pos2::new(tx, r.top() + 14.0), g, TEXT_1);
-    let version = item.meta.as_ref().map(|m| m.version_number.clone()).filter(|v| !v.is_empty()).unwrap_or_else(|| widgets::bytes_label(item.size));
+    let version = item
+        .meta
+        .as_ref()
+        .map(|m| m.version_number.clone())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| widgets::bytes_label(item.size));
     let g = widgets::galley_line(ui, &version, small(), TEXT_3, name_w - gw - 10.0);
     ui.painter().galley(Pos2::new(tx + gw + 10.0, r.top() + 16.0), g, TEXT_3);
-    let desc = item.meta.as_ref().map(|m| m.description.clone()).filter(|d| !d.is_empty()).unwrap_or_else(|| item.file_name.clone());
+    let desc = item
+        .meta
+        .as_ref()
+        .map(|m| m.description.clone())
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| item.file_name.clone());
     let g = widgets::galley_line(ui, &desc, small(), alpha(TEXT_2, dim), name_w);
     ui.painter().galley(Pos2::new(tx, r.top() + 40.0), g, TEXT_2);
     // source
@@ -499,7 +616,12 @@ fn content_row(app: &mut App, ui: &mut Ui, inst: &Instance, kind: Kind, item: &I
     if let Some(dot) = dot {
         ui.painter().circle_filled(Pos2::new(sx + 4.0, r.center().y), 4.0, dot);
     } else {
-        icons::paint(ui.painter(), Rect::from_center_size(Pos2::new(sx + 5.0, r.center().y), Vec2::splat(12.0)), if source == "Auto-installed" { Icon::Key } else { Icon::Folder }, TEXT_3);
+        icons::paint(
+            ui.painter(),
+            Rect::from_center_size(Pos2::new(sx + 5.0, r.center().y), Vec2::splat(12.0)),
+            if source == "Auto-installed" { Icon::Key } else { Icon::Folder },
+            TEXT_3,
+        );
     }
     let g = widgets::galley_line(ui, source, small(), TEXT_2, r.width() * 0.13 - 20.0);
     ui.painter().galley(Pos2::new(sx + 16.0, r.center().y - g.size().y / 2.0), g, TEXT_2);
@@ -529,7 +651,11 @@ fn content_row(app: &mut App, ui: &mut Ui, inst: &Instance, kind: Kind, item: &I
                 let meta = app.state.instance_mut(inst.id).and_then(|i| i.content.remove(&item.key));
                 app.save_soon();
                 app.refresh_instance(inst.id);
-                app.toast_undo(&format!("{title} removed"), "", Undo::Restore { instance: inst.id, trashed, rel: item.rel.clone(), meta });
+                app.toast_undo(
+                    &format!("{title} removed"),
+                    "",
+                    Undo::Restore { instance: inst.id, trashed, rel: item.rel.clone(), meta },
+                );
             }
             Err(error) => app.toast_error("Could not remove it", &error.to_string()),
         }
@@ -555,8 +681,14 @@ fn add_by_name(app: &mut App, inst: &Instance, kind: Kind) {
 
 fn horizon_mods(app: &mut App, ui: &mut Ui, inst: &Instance) {
     if app.services.horizon.installed.is_none() {
-        widgets::notice(ui, Tone::Info, "Horizon mods come through Horizon's launcher.", "It is installed on first play, or from Settings → Horizon.", Some("Install now"))
-            .then(|| services::horizon_install(app));
+        widgets::notice(
+            ui,
+            Tone::Info,
+            "Horizon mods come through Horizon's launcher.",
+            "It is installed on first play, or from Settings → Horizon.",
+            Some("Install now"),
+        )
+        .then(|| services::horizon_install(app));
         return;
     }
     ui.horizontal(|ui| {
@@ -581,11 +713,22 @@ fn horizon_mods(app: &mut App, ui: &mut Ui, inst: &Instance) {
             }
             let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 160.0), Sense::hover());
             for i in 0..2 {
-                widgets::skeleton(ui.painter(), Rect::from_min_size(r.min + Vec2::new(0.0, i as f32 * 76.0), Vec2::new(r.width(), 66.0)), R_LG, app.now());
+                widgets::skeleton(
+                    ui.painter(),
+                    Rect::from_min_size(r.min + Vec2::new(0.0, i as f32 * 76.0), Vec2::new(r.width(), 66.0)),
+                    R_LG,
+                    app.now(),
+                );
             }
         }
         Some(list) if list.is_empty() => {
-            widgets::empty_state(ui, Icon::Puzzle, "No Horizon mods yet", "Horizon mods (.hmod) come from Horizon's reviewed registry, and Horizon can port some Java mods.", None);
+            widgets::empty_state(
+                ui,
+                Icon::Puzzle,
+                "No Horizon mods yet",
+                "Horizon mods (.hmod) come from Horizon's reviewed registry, and Horizon can port some Java mods.",
+                None,
+            );
         }
         Some(list) => {
             let name = inst.horizon.as_ref().map(|h| h.instance.clone()).unwrap_or_else(|| inst.name.clone());
@@ -594,12 +737,17 @@ fn horizon_mods(app: &mut App, ui: &mut Ui, inst: &Instance) {
                 widgets::card(ui.painter(), r, 0.0);
                 let icon = Rect::from_min_size(r.min + Vec2::new(12.0, 12.0), Vec2::splat(40.0));
                 crate::ui::paint_project_icon(app, ui, icon, None, &m.title);
-                let g = widgets::galley(ui, &format!("{}  {}", m.title, m.version), semibold(14.5), TEXT_1, f32::INFINITY);
+                let g =
+                    widgets::galley(ui, &format!("{}  {}", m.title, m.version), semibold(14.5), TEXT_1, f32::INFINITY);
                 ui.painter().galley(Pos2::new(icon.right() + 12.0, r.top() + 12.0), g, TEXT_1);
                 let g = widgets::galley_line(ui, &m.slug, caption(), TEXT_3, r.width() - 200.0);
                 ui.painter().galley(Pos2::new(icon.right() + 12.0, r.top() + 34.0), g, TEXT_3);
                 let b = Rect::from_min_size(Pos2::new(r.right() - 100.0, r.center().y - 15.0), Vec2::new(84.0, 30.0));
-                if Button::ghost("Remove").size(Size::Sm).show_at(ui, b, Id::new(("hz-remove", m.slug.as_str()))).clicked() {
+                if Button::ghost("Remove")
+                    .size(Size::Sm)
+                    .show_at(ui, b, Id::new(("hz-remove", m.slug.as_str())))
+                    .clicked()
+                {
                     if let Some(installed) = app.services.horizon.installed.clone() {
                         let (slug, name, id) = (m.slug.clone(), name.clone(), inst.id);
                         services::start_horizon(app, "Removing", move |_| {
@@ -620,7 +768,13 @@ fn horizon_mods(app: &mut App, ui: &mut Ui, inst: &Instance) {
 fn servers(app: &mut App, ui: &mut Ui, inst: &Instance) {
     let now = app.now();
     if inst.servers.is_empty() {
-        widgets::empty_state(ui, Icon::Server, "No servers yet", "Add a server below. It also shows in the game's Multiplayer list.", None);
+        widgets::empty_state(
+            ui,
+            Icon::Server,
+            "No servers yet",
+            "Add a server below. It also shows in the game's Multiplayer list.",
+            None,
+        );
     }
     for (index, s) in inst.servers.iter().enumerate() {
         app.services.ping(&s.address, now);
@@ -632,7 +786,17 @@ fn servers(app: &mut App, ui: &mut Ui, inst: &Instance) {
         let g = widgets::galley(ui, &s.name, semibold(15.0), TEXT_1, f32::INFINITY);
         ui.painter().galley(Pos2::new(icon.right() + 14.0, r.top() + 14.0), g, TEXT_1);
         let (status, color) = match app.services.pings.get(&s.address).map(|(p, _)| p.clone()) {
-            Some(PingState::Online(st)) => (format!("{}  ·  {}/{} players  ·  {} ms  ·  {}", s.address, st.online, st.max, st.latency_ms, st.motd.lines().next().unwrap_or("")), SUCCESS),
+            Some(PingState::Online(st)) => (
+                format!(
+                    "{}  ·  {}/{} players  ·  {} ms  ·  {}",
+                    s.address,
+                    st.online,
+                    st.max,
+                    st.latency_ms,
+                    st.motd.lines().next().unwrap_or("")
+                ),
+                SUCCESS,
+            ),
             Some(PingState::Offline) => (format!("{}  ·  not answering", s.address), DANGER),
             _ => (format!("{}  ·  pinging…", s.address), TEXT_3),
         };
@@ -640,7 +804,8 @@ fn servers(app: &mut App, ui: &mut Ui, inst: &Instance) {
         let g = widgets::galley_line(ui, &status, small(), TEXT_3, r.width() - 330.0);
         ui.painter().galley(Pos2::new(icon.right() + 28.0, r.top() + 38.0), g, TEXT_3);
         let join = Rect::from_min_size(Pos2::new(r.right() - 150.0, r.center().y - 17.0), Vec2::new(90.0, 34.0));
-        if Button::primary("Join").icon(Icon::Play).size(Size::Sm).show_at(ui, join, Id::new(("join", index))).clicked() {
+        if Button::primary("Join").icon(Icon::Play).size(Size::Sm).show_at(ui, join, Id::new(("join", index))).clicked()
+        {
             services::play(app, inst.id, Join::Server(s.address.clone()));
         }
         let trash = Rect::from_center_size(Pos2::new(r.right() - 32.0, r.center().y), Vec2::splat(32.0));
@@ -651,7 +816,11 @@ fn servers(app: &mut App, ui: &mut Ui, inst: &Instance) {
                 i.servers.remove(index);
             }
             app.save_soon();
-            app.toast_undo(&format!("{} removed", removed.name), "", Undo::Server { instance: inst.id, index, server: removed });
+            app.toast_undo(
+                &format!("{} removed", removed.name),
+                "",
+                Undo::Server { instance: inst.id, index, server: removed },
+            );
         }
         ui.add_space(8.0);
     }
@@ -659,11 +828,19 @@ fn servers(app: &mut App, ui: &mut Ui, inst: &Instance) {
     panel(ui, "Add a server", |ui| {
         ui.horizontal(|ui| {
             Field::new(&mut app.instance_ui.server_name, Id::new("server-name")).hint("Name").width(200.0).show(ui);
-            Field::new(&mut app.instance_ui.server_address, Id::new("server-address")).hint("Address, e.g. play.example.net").icon(Icon::Globe).width(ui.available_width() - 120.0).show(ui);
+            Field::new(&mut app.instance_ui.server_address, Id::new("server-address"))
+                .hint("Address, e.g. play.example.net")
+                .icon(Icon::Globe)
+                .width(ui.available_width() - 120.0)
+                .show(ui);
             let can = !app.instance_ui.server_address.trim().is_empty();
             if Button::primary("Add").icon(Icon::Plus).enabled(can).show(ui).clicked() {
                 let address = app.instance_ui.server_address.trim().to_string();
-                let name = if app.instance_ui.server_name.trim().is_empty() { address.clone() } else { app.instance_ui.server_name.trim().to_string() };
+                let name = if app.instance_ui.server_name.trim().is_empty() {
+                    address.clone()
+                } else {
+                    app.instance_ui.server_name.trim().to_string()
+                };
                 if let Some(i) = app.state.instance_mut(inst.id) {
                     i.servers.push(Server { name, address });
                 }
@@ -680,7 +857,13 @@ fn servers(app: &mut App, ui: &mut Ui, inst: &Instance) {
 fn worlds(app: &mut App, ui: &mut Ui, inst: &Instance) {
     let list = app.instance_ui.worlds.get(&inst.id).cloned().unwrap_or_default();
     if list.is_empty() {
-        widgets::empty_state(ui, Icon::World, "No worlds yet", "Play and create a world; it shows up here with Quick Play and backups.", None);
+        widgets::empty_state(
+            ui,
+            Icon::World,
+            "No worlds yet",
+            "Play and create a world; it shows up here with Quick Play and backups.",
+            None,
+        );
         return;
     }
     let cols = 3;
@@ -691,7 +874,10 @@ fn worlds(app: &mut App, ui: &mut Ui, inst: &Instance) {
     let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), rows as f32 * (h + gap)), Sense::hover());
     let dir = inst.path(&app.root);
     for (i, world) in list.iter().enumerate() {
-        let r = Rect::from_min_size(Pos2::new(area.left() + (i % cols) as f32 * (w + gap), area.top() + (i / cols) as f32 * (h + gap)), Vec2::new(w, h));
+        let r = Rect::from_min_size(
+            Pos2::new(area.left() + (i % cols) as f32 * (w + gap), area.top() + (i / cols) as f32 * (h + gap)),
+            Vec2::new(w, h),
+        );
         widgets::card(ui.painter(), r, 0.0);
         let icon = Rect::from_min_size(r.min + Vec2::new(16.0, 16.0), Vec2::splat(56.0));
         let ctx = app.ctx.clone();
@@ -699,23 +885,54 @@ fn worlds(app: &mut App, ui: &mut Ui, inst: &Instance) {
             Some(t) => crate::ui::paint_cover(ui, icon, &t, radius(R_MD), 1.0, Color32::WHITE),
             None => {
                 ui.painter().rect_filled(icon, radius(R_MD), BG_4);
-                icons::paint(ui.painter(), Rect::from_center_size(icon.center(), Vec2::splat(24.0)), Icon::World, TEXT_3);
+                icons::paint(
+                    ui.painter(),
+                    Rect::from_center_size(icon.center(), Vec2::splat(24.0)),
+                    Icon::World,
+                    TEXT_3,
+                );
             }
         }
         let g = widgets::galley_line(ui, &world.name, semibold(16.0), TEXT_1, w - 100.0);
         ui.painter().galley(Pos2::new(icon.right() + 14.0, r.top() + 18.0), g, TEXT_1);
-        let sub = format!("{}{} · {}", world.mode, if world.hardcore { " · Hardcore" } else { "" }, widgets::bytes_label(world.size));
+        let sub = format!(
+            "{}{} · {}",
+            world.mode,
+            if world.hardcore { " · Hardcore" } else { "" },
+            widgets::bytes_label(world.size)
+        );
         let g = widgets::galley(ui, &sub, small(), TEXT_3, f32::INFINITY);
         ui.painter().galley(Pos2::new(icon.right() + 14.0, r.top() + 42.0), g, TEXT_3);
         let g = widgets::galley(ui, &widgets::ago(Some(world.last_played / 1000)), caption(), TEXT_4, f32::INFINITY);
         ui.painter().galley(Pos2::new(icon.right() + 14.0, r.top() + 60.0), g, TEXT_4);
         let y = r.bottom() - 46.0;
-        if Button::primary("Play").icon(Icon::Play).size(Size::Sm).show_at(ui, Rect::from_min_size(Pos2::new(r.left() + 16.0, y), Vec2::new(86.0, 30.0)), Id::new(("world-play", i))).clicked() {
+        if Button::primary("Play")
+            .icon(Icon::Play)
+            .size(Size::Sm)
+            .show_at(
+                ui,
+                Rect::from_min_size(Pos2::new(r.left() + 16.0, y), Vec2::new(86.0, 30.0)),
+                Id::new(("world-play", i)),
+            )
+            .clicked()
+        {
             services::play(app, inst.id, Join::World(world.folder.clone()));
         }
-        if Button::new("Back up").icon(Icon::Download).size(Size::Sm).show_at(ui, Rect::from_min_size(Pos2::new(r.left() + 110.0, y), Vec2::new(98.0, 30.0)), Id::new(("world-backup", i))).clicked() {
+        if Button::new("Back up")
+            .icon(Icon::Download)
+            .size(Size::Sm)
+            .show_at(
+                ui,
+                Rect::from_min_size(Pos2::new(r.left() + 110.0, y), Vec2::new(98.0, 30.0)),
+                Id::new(("world-backup", i)),
+            )
+            .clicked()
+        {
             match rus_core::worlds::backup(&dir, &world.folder) {
-                Ok(path) => app.toast("World backed up", &path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()),
+                Ok(path) => app.toast(
+                    "World backed up",
+                    &path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                ),
                 Err(error) => app.toast_error("Backup failed", &error.to_string()),
             }
         }

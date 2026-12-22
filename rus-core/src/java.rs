@@ -66,7 +66,7 @@ pub fn component_for(major: u32) -> &'static str {
 /// "1.8.0_402" -> 8, "21.0.2" -> 21, "25" -> 25.
 pub fn parse_major(version: &str) -> Option<u32> {
     let version = version.trim().trim_matches('"');
-    let mut parts = version.split(|c: char| c == '.' || c == '_' || c == '-' || c == '+');
+    let mut parts = version.split(['.', '_', '-', '+']);
     let first: u32 = parts.next()?.parse().ok()?;
     if first == 1 {
         parts.next()?.parse().ok()
@@ -98,18 +98,12 @@ pub fn binary_in(home: &Path) -> Option<PathBuf> {
 fn release_version(binary: &Path) -> Option<String> {
     let home = binary.parent()?.parent()?;
     let text = std::fs::read_to_string(home.join("release")).ok()?;
-    text.lines()
-        .find_map(|line| line.strip_prefix("JAVA_VERSION="))
-        .map(|v| v.trim().trim_matches('"').to_string())
+    text.lines().find_map(|line| line.strip_prefix("JAVA_VERSION=")).map(|v| v.trim().trim_matches('"').to_string())
 }
 
 /// Runs `java -version` as the last resort.
 fn probe_version(binary: &Path) -> Option<String> {
-    let java = if cfg!(windows) {
-        binary.with_file_name("java.exe")
-    } else {
-        binary.to_path_buf()
-    };
+    let java = if cfg!(windows) { binary.with_file_name("java.exe") } else { binary.to_path_buf() };
     let mut command = std::process::Command::new(if java.is_file() { &java } else { binary });
     command.arg("-version");
     #[cfg(windows)]
@@ -132,12 +126,7 @@ pub fn inspect(binary: &Path, managed: bool) -> Option<Runtime> {
     }
     let version = release_version(binary).or_else(|| probe_version(binary))?;
     let major = parse_major(&version)?;
-    Some(Runtime {
-        path: binary.to_path_buf(),
-        major,
-        version,
-        managed,
-    })
+    Some(Runtime { path: binary.to_path_buf(), major, version, managed })
 }
 
 /// Every Java Rus Launcher knows of: its own downloads first, then the system's.
@@ -167,7 +156,15 @@ pub fn discover(runtimes_dir: &Path) -> Vec<Runtime> {
         for var in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
             if let Some(base) = std::env::var_os(var) {
                 let base = PathBuf::from(base);
-                for vendor in ["Java", "Eclipse Adoptium", "Microsoft", "Zulu", "BellSoft", "Amazon Corretto", "Programs\\Eclipse Adoptium"] {
+                for vendor in [
+                    "Java",
+                    "Eclipse Adoptium",
+                    "Microsoft",
+                    "Zulu",
+                    "BellSoft",
+                    "Amazon Corretto",
+                    "Programs\\Eclipse Adoptium",
+                ] {
                     roots.push(base.join(vendor));
                 }
             }
@@ -205,10 +202,7 @@ pub fn discover(runtimes_dir: &Path) -> Vec<Runtime> {
 
 /// The best runtime for a major: an exact match, Rus's own first.
 pub fn pick(runtimes: &[Runtime], major: u32) -> Option<&Runtime> {
-    runtimes
-        .iter()
-        .filter(|r| r.major == major)
-        .max_by_key(|r| (r.managed, r.version.clone()))
+    runtimes.iter().filter(|r| r.major == major).max_by_key(|r| (r.managed, r.version.clone()))
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -256,8 +250,11 @@ struct RuntimeDownloads {
 /// Downloads Mojang's runtime `component` into `runtimes/<component>` and
 /// returns it. Files already present and matching are kept.
 pub fn install(runtimes_dir: &Path, component: &str, cache: &Cache, progress: &Progress) -> Result<Runtime> {
-    let platform = platform_key()
-        .ok_or_else(|| Error::Other("Mojang publishes no Java for this kind of computer. Install Java yourself and pick it in Settings.".into()))?;
+    let platform = platform_key().ok_or_else(|| {
+        Error::Other(
+            "Mojang publishes no Java for this kind of computer. Install Java yourself and pick it in Settings.".into(),
+        )
+    })?;
     progress.set_stage(format!("Finding Java ({component})"), 0);
     let all: BTreeMap<String, BTreeMap<String, Vec<ListedRuntime>>> =
         cache.json("java", RUNTIMES_URL, Duration::from_secs(6 * 3600))?;
@@ -286,11 +283,7 @@ pub fn install(runtimes_dir: &Path, component: &str, cache: &Cache, progress: &P
             }
             "file" => {
                 if let Some(d) = &file.downloads {
-                    downloads.push(
-                        Download::new(&d.raw.url, &path)
-                            .sha1(d.raw.sha1.as_deref())
-                            .size(d.raw.size),
-                    );
+                    downloads.push(Download::new(&d.raw.url, &path).sha1(d.raw.sha1.as_deref()).size(d.raw.size));
                     if file.executable {
                         executables.push(path);
                     }
@@ -326,12 +319,7 @@ pub fn install(runtimes_dir: &Path, component: &str, cache: &Cache, progress: &P
         .ok_or_else(|| Error::Other(format!("The Java download for {component} has no java binary.")))?;
     let _ = std::fs::write(home.join(".rus-version"), &listed.version.name);
     let major = parse_major(&listed.version.name).unwrap_or(0);
-    Ok(Runtime {
-        path: binary,
-        major,
-        version: listed.version.name.clone(),
-        managed: true,
-    })
+    Ok(Runtime { path: binary, major, version: listed.version.name.clone(), managed: true })
 }
 
 #[cfg(test)]
@@ -368,10 +356,8 @@ mod tests {
         let runtime = inspect(&java, true).unwrap();
         assert_eq!(runtime.major, 21);
         assert_eq!(binary_in(&dir), Some(java.clone()));
-        let list = vec![
-            runtime.clone(),
-            Runtime { path: "/x".into(), major: 17, version: "17".into(), managed: false },
-        ];
+        let list =
+            vec![runtime.clone(), Runtime { path: "/x".into(), major: 17, version: "17".into(), managed: false }];
         assert_eq!(pick(&list, 21).map(|r| r.major), Some(21));
         assert!(pick(&list, 8).is_none());
         std::fs::remove_dir_all(&dir).unwrap();

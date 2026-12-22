@@ -49,10 +49,8 @@ pub fn list(game_dir: &Path) -> Vec<World> {
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_millis() as i64);
-        let data = std::fs::read(&level)
-            .ok()
-            .and_then(|b| nbt::read_any(&b).ok())
-            .and_then(|root| root.get("Data").cloned());
+        let data =
+            std::fs::read(&level).ok().and_then(|b| nbt::read_any(&b).ok()).and_then(|root| root.get("Data").cloned());
         let get = |key: &str| data.as_ref().and_then(|d| d.get(key));
         let icon = path.join("icon.png");
         out.push(World {
@@ -65,7 +63,7 @@ pub fn list(game_dir: &Path) -> Vec<World> {
             folder,
         });
     }
-    out.sort_by(|a, b| b.last_played.cmp(&a.last_played));
+    out.sort_by_key(|w| std::cmp::Reverse(w.last_played));
     out
 }
 
@@ -74,7 +72,8 @@ pub fn backup(game_dir: &Path, folder: &str) -> Result<PathBuf> {
     let source = game_dir.join("saves").join(folder);
     let backups = game_dir.join("backups");
     std::fs::create_dir_all(&backups).at(&backups)?;
-    let target = crate::paths::unique_child(&backups, &format!("{}-{}.zip", crate::paths::safe_dir_name(folder), crate::now()));
+    let target =
+        crate::paths::unique_child(&backups, &format!("{}-{}.zip", crate::paths::safe_dir_name(folder), crate::now()));
     let file = std::fs::File::create(&target).at(&target)?;
     let mut zip = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default();

@@ -32,11 +32,7 @@ impl fmt::Display for Error {
         match self {
             Error::Offline(what) => write!(f, "Could not reach the network ({what})."),
             Error::Http { url, status } => {
-                let host = url
-                    .split("//")
-                    .nth(1)
-                    .and_then(|rest| rest.split('/').next())
-                    .unwrap_or(url);
+                let host = url.split("//").nth(1).and_then(|rest| rest.split('/').next()).unwrap_or(url);
                 write!(f, "{host} answered with {status}.")
             }
             Error::Io(what) => write!(f, "{what}"),

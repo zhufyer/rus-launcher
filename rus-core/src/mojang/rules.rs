@@ -28,11 +28,7 @@ impl Os {
         } else {
             "x86_64"
         };
-        Self {
-            name,
-            arch,
-            version: String::new(),
-        }
+        Self { name, arch, version: String::new() }
     }
 
     /// The classpath separator of this OS.
@@ -152,11 +148,7 @@ mod tests {
     }
 
     fn os(name: &'static str) -> Os {
-        Os {
-            name,
-            arch: "x86_64",
-            version: String::new(),
-        }
+        Os { name, arch: "x86_64", version: String::new() }
     }
 
     #[test]
@@ -182,10 +174,7 @@ mod tests {
     fn features() {
         let r = rules(r#"[{"action":"allow","features":{"is_quick_play_multiplayer":true}}]"#);
         assert!(!allowed(&r, &os("linux"), &Features::default()));
-        let f = Features {
-            quick_play_multiplayer: true,
-            ..Default::default()
-        };
+        let f = Features { quick_play_multiplayer: true, ..Default::default() };
         assert!(allowed(&r, &os("linux"), &f));
     }
 

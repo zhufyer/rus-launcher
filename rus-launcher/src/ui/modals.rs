@@ -6,7 +6,7 @@ use egui::{Color32, Context, Id, Order, Pos2, Rect, Sense, StrokeKind, Ui, Vec2}
 use rus_core::content::Kind;
 use rus_core::instance::{Cover, Loader};
 
-use crate::app::{App, Join, Page, SettingsSection};
+use crate::app::{App, Join, Page};
 use crate::icons::{self, Icon};
 use crate::services::{self, Plan};
 use crate::theme::*;
@@ -58,12 +58,8 @@ pub enum Modal {
 
 impl Modal {
     pub fn new_instance(app: &App) -> Modal {
-        let latest = app
-            .services
-            .manifest
-            .as_ref()
-            .map(|m| m.latest.release.clone())
-            .unwrap_or_else(|| "26.4.1".into());
+        let latest =
+            app.services.manifest.as_ref().map(|m| m.latest.release.clone()).unwrap_or_else(|| "26.4.1".into());
         Modal::NewInstance(NewState {
             tab: NewTab::New,
             name: String::new(),
@@ -128,16 +124,13 @@ pub fn show(app: &mut App, ctx: &Context) {
         ctx.request_repaint();
     }
     // scrim
-    let scrim = egui::Area::new(Id::new("modal-scrim"))
-        .order(Order::Middle)
-        .fixed_pos(screen.min)
-        .show(ctx, |ui| {
-            let (rect, response) = ui.allocate_exact_size(screen.size(), Sense::click());
-            ui.painter().rect_filled(rect, 0.0, alpha(SCRIM, t));
-            response
-        });
+    let scrim = egui::Area::new(Id::new("modal-scrim")).order(Order::Middle).fixed_pos(screen.min).show(ctx, |ui| {
+        let (rect, response) = ui.allocate_exact_size(screen.size(), Sense::click());
+        ui.painter().rect_filled(rect, 0.0, alpha(SCRIM, t));
+        response
+    });
     let (width, title) = match &modal {
-        Modal::NewInstance(_) => (980.0, "New instance"),
+        Modal::NewInstance(_) => (1080.0, "New instance"),
         Modal::Edit(_) => (760.0, "Edit instance"),
         Modal::Dependencies { .. } => (560.0, "Also install"),
         Modal::ModDetails { .. } => (860.0, ""),
@@ -175,7 +168,9 @@ pub fn show(app: &mut App, ctx: &Context) {
                         Modal::NewInstance(s) => new_instance(app, ui, s, &mut act),
                         Modal::Edit(s) => edit(app, ui, s, &mut act),
                         Modal::Dependencies { plan, ticks } => dependencies(app, ui, plan, ticks, &mut act),
-                        Modal::ModDetails { project, kind, tab, target } => details(app, ui, project, *kind, tab, *target, &mut act),
+                        Modal::ModDetails { project, kind, tab, target } => {
+                            details(app, ui, project, *kind, tab, *target, &mut act)
+                        }
                         Modal::Update => update(app, ui, &mut act),
                         Modal::JavaMissing { instance, major } => java_missing(app, ui, *instance, *major, &mut act),
                         Modal::HorizonSignIn { instance } => horizon_sign_in(app, ui, *instance, &mut act),
@@ -185,9 +180,7 @@ pub fn show(app: &mut App, ctx: &Context) {
                 });
         });
     let clicked_scrim = scrim.inner.clicked()
-        && ctx
-            .input(|i| i.pointer.interact_pos())
-            .is_some_and(|p| !window.response.rect.contains(p));
+        && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| !window.response.rect.contains(p));
     match act {
         Act::Close => app.modal = None,
         Act::None => {
@@ -224,7 +217,8 @@ fn header(ui: &mut Ui, title: &str, act: &mut Act) {
     if widgets::icon_button_at(ui, close, r, Icon::Close, "Close (Esc)", false).clicked() {
         *act = Act::Close;
     }
-    ui.painter().line_segment([Pos2::new(rect.left(), rect.bottom()), Pos2::new(rect.right(), rect.bottom())], line(LINE_1));
+    ui.painter()
+        .line_segment([Pos2::new(rect.left(), rect.bottom()), Pos2::new(rect.right(), rect.bottom())], line(LINE_1));
 }
 
 fn modal_body(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
@@ -253,7 +247,15 @@ fn footer(ui: &mut Ui, left: Option<&str>, buttons: &[Button<'_>]) -> Option<usi
     for (i, b) in buttons.iter().enumerate().rev() {
         let size = b.measure(ui);
         let r = Rect::from_min_size(Pos2::new(x - size.x, rect.center().y - size.y / 2.0), size);
-        let button = Button { label: b.label, kind: b.kind, size: b.size, icon: b.icon, enabled: b.enabled, busy: b.busy, width: b.width };
+        let button = Button {
+            label: b.label,
+            kind: b.kind,
+            size: b.size,
+            icon: b.icon,
+            enabled: b.enabled,
+            busy: b.busy,
+            width: b.width,
+        };
         if button.show_at(ui, r, Id::new(("modal-footer", i))).clicked() {
             clicked = Some(i);
         }
@@ -264,13 +266,23 @@ fn footer(ui: &mut Ui, left: Option<&str>, buttons: &[Button<'_>]) -> Option<usi
 
 /* --------------------------------------------------------- new instance */
 
-fn loader_tile(app: &mut App, ui: &mut Ui, rect: Rect, loader: Loader, selected: bool, enabled: bool, note: &str) -> bool {
-    let response = ui.interact(rect, Id::new(("loader-tile", loader.label())), if enabled { Sense::click() } else { Sense::hover() });
+fn loader_tile(
+    app: &mut App,
+    ui: &mut Ui,
+    rect: Rect,
+    loader: Loader,
+    selected: bool,
+    enabled: bool,
+    note: &str,
+) -> bool {
+    let response = ui.interact(
+        rect,
+        Id::new(("loader-tile", loader.label())),
+        if enabled { Sense::click() } else { Sense::hover() },
+    );
     let hover = ui.ctx().animate_bool_with_time(response.id.with("h"), response.hovered() && enabled, D_FAST);
-    let painter = ui.painter();
-    painter.rect_filled(rect, radius(R_MD), if selected { ACCENT_TINT } else { mix(BG_3, BG_4, hover) });
-    painter.rect_stroke(rect, radius(R_MD), line(if selected { alpha(ACCENT, 0.8) } else { mix(LINE_2, LINE_3, hover) }), StrokeKind::Inside);
-    let tint = if enabled { Color32::WHITE } else { alpha(Color32::WHITE, 0.35) };
+    ui.painter().rect_filled(rect, radius(R_MD), if selected { ACCENT_TINT } else { mix(BG_2, BG_3, hover) });
+    let tint = if enabled { Color32::WHITE } else { alpha(Color32::WHITE, 0.3) };
     let art = match loader {
         Loader::Vanilla => Some("tabs/vanilla.png"),
         Loader::Fabric => Some("tabs/fabric.png"),
@@ -279,23 +291,31 @@ fn loader_tile(app: &mut App, ui: &mut Ui, rect: Rect, loader: Loader, selected:
         Loader::NeoForge => Some("tabs/neoforge.png"),
         Loader::Horizon => None,
     };
-    let art_rect = Rect::from_center_size(rect.center() - Vec2::new(0.0, 8.0), Vec2::new(rect.width() - 24.0, 30.0));
+    let art_rect = Rect::from_min_size(rect.min, Vec2::new(92.0, rect.height()));
+    let art_radius = egui::CornerRadius { nw: R_MD, sw: R_MD, ne: 0, se: 0 };
     match art.and_then(|a| app.textures.bundled(a)) {
-        Some(texture) => {
-            let s = texture.size_vec2();
-            let scale = (art_rect.height() / s.y).min(art_rect.width() / s.x);
-            let r = Rect::from_center_size(art_rect.center(), s * scale);
-            egui::Image::new((texture.id(), r.size())).tint(tint).paint_at(ui, r);
-        }
-        None => {
-            let c = alpha(if loader == Loader::Horizon { HORIZON } else { TEXT_1 }, if enabled { 1.0 } else { 0.35 });
-            icons::paint(painter, Rect::from_center_size(art_rect.center() - Vec2::new(36.0, 0.0), Vec2::splat(18.0)), Icon::Sun, c);
-            let g = widgets::galley(ui, loader.label(), semibold(16.0), c, f32::INFINITY);
-            painter.galley(art_rect.center() + Vec2::new(-24.0, -g.size().y / 2.0), g, c);
-        }
+        Some(texture) => crate::ui::paint_cover(ui, art_rect, &texture, art_radius, 1.0 + 0.05 * hover, tint),
+        None => crate::ui::paint_horizon_art(ui, art_rect, art_radius),
     }
-    let g = widgets::galley(ui, note, caption(), if enabled { TEXT_3 } else { TEXT_4 }, f32::INFINITY);
-    painter.galley(Pos2::new(rect.center().x - g.size().x / 2.0, rect.bottom() - 22.0), g, TEXT_3);
+    let painter = ui.painter();
+    let title = if enabled { TEXT_1 } else { TEXT_3 };
+    let g = widgets::galley(ui, loader.label(), semibold(15.0), title, f32::INFINITY);
+    painter.galley(Pos2::new(art_rect.right() + 12.0, rect.top() + 9.0), g, title);
+    let g =
+        widgets::galley_line(ui, note, caption(), if enabled { TEXT_3 } else { TEXT_4 }, rect.width() - 92.0 - 50.0);
+    painter.galley(Pos2::new(art_rect.right() + 12.0, rect.top() + 31.0), g, TEXT_3);
+    // radio
+    let c = Pos2::new(rect.right() - 22.0, rect.center().y);
+    painter.circle_stroke(c, 8.0, line(if selected { ACCENT } else { LINE_3 }));
+    if selected {
+        painter.circle_filled(c, 4.5, ACCENT);
+    }
+    painter.rect_stroke(
+        rect,
+        radius(R_MD),
+        line(if selected { alpha(ACCENT, 0.8) } else { mix(LINE_1, LINE_3, hover) }),
+        StrokeKind::Inside,
+    );
     response.clicked() && enabled
 }
 
@@ -307,132 +327,83 @@ fn new_instance(app: &mut App, ui: &mut Ui, s: &mut NewState, act: &mut Act) {
         .map(|m| m.releases().map(|v| v.id.clone()).collect())
         .unwrap_or_else(|| rus_core::versions::ART.iter().map(|a| a.version.to_string()).collect());
     modal_body(ui, |ui| {
-        let tab = widgets::segmented(ui, Id::new("new-tab"), &["New", "Import"], if s.tab == NewTab::New { 0 } else { 1 });
-        if let Some(t) = tab {
-            s.tab = if t == 0 { NewTab::New } else { NewTab::Import };
-        }
-        ui.add_space(18.0);
         if s.tab == NewTab::Import {
+            new_tabs(ui, s);
+            ui.add_space(18.0);
             import_body(app, ui, s);
             return;
         }
-        widgets::overline_label(ui, "Name");
-        let placeholder = default_name(s);
-        let before = s.name.clone();
-        Field::new(&mut s.name, Id::new("new-name")).hint(&placeholder).width(ui.available_width()).show(ui);
-        if s.name != before {
-            s.name_touched = true;
-        }
-        ui.add_space(18.0);
-        widgets::overline_label(ui, "Loader");
-        let version = s.version.clone().unwrap_or_default();
-        let tiles = Loader::ALL;
-        let gap = 10.0;
-        let tw = (ui.available_width() - gap * (tiles.len() as f32 - 1.0)) / tiles.len() as f32;
-        let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 84.0), Sense::hover());
-        for (i, loader) in tiles.iter().enumerate() {
-            let rect = Rect::from_min_size(Pos2::new(row.left() + i as f32 * (tw + gap), row.top()), Vec2::new(tw, 84.0));
-            let supported = rus_core::loaders::supports(*loader, &version) || *loader == Loader::Horizon;
-            let note = match loader {
-                Loader::Vanilla => "Plain Minecraft".to_string(),
-                Loader::Horizon => "Rust engine · 26.4.1".to_string(),
-                l if supported => format!("{} mods", l.label()),
-                l => format!("No {} for {version}", l.label()),
-            };
-            let available = *loader != Loader::Horizon || rus_core::horizon::available_here();
-            if loader_tile(app, ui, rect, *loader, s.loader == *loader, supported && available, &note) {
-                s.loader = *loader;
-                if *loader == Loader::Horizon {
-                    s.version = Some(rus_core::horizon::GAME_VERSION.into());
-                    s.family = Some(rus_core::versions::family_of(rus_core::horizon::GAME_VERSION));
+        let total = ui.available_width();
+        let left_w = 268.0;
+        let gap = 28.0;
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.vertical(|ui| {
+                ui.set_width(left_w);
+                new_tabs(ui, s);
+                ui.add_space(18.0);
+                widgets::overline_label(ui, "Name");
+                let placeholder = default_name(s);
+                let before = s.name.clone();
+                Field::new(&mut s.name, Id::new("new-name"))
+                    .hint(&placeholder)
+                    .icon(Icon::Pencil)
+                    .width(left_w)
+                    .show(ui);
+                if s.name != before {
+                    s.name_touched = true;
                 }
-            }
-        }
-        ui.add_space(18.0);
-        if s.loader == Loader::Horizon {
-            widgets::notice(
-                ui,
-                Tone::Info,
-                "Horizon is Minecraft: Java Edition 26.4.1 rewritten in Rust by the Horizon Team.",
-                "It needs your own copy of Java Edition and a Microsoft account that owns it. Rus Launcher installs Horizon's own signed launcher from Horizon's GitHub releases and the 26.4.1 game files it builds from.",
-                None,
-            );
-            ui.add_space(12.0);
-            if Button::ghost("About Horizon").icon(Icon::External).size(Size::Sm).show(ui).clicked() {
-                let _ = rus_core::paths::open(rus_core::horizon::WEBSITE);
-            }
-            return;
-        }
-        widgets::overline_label(ui, "Version");
-        // family posters
-        let mut families: Vec<String> = Vec::new();
-        for v in &releases {
-            let f = rus_core::versions::family_of(v);
-            if !families.contains(&f) {
-                families.push(f);
-            }
-        }
-        families.retain(|f| rus_core::versions::GameVersion::parse(f) >= rus_core::versions::GameVersion::parse("1.7"));
-        let cols = 5;
-        let gap = 10.0;
-        let cw = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
-        let ch = 86.0;
-        let rows = families.len().div_ceil(cols).min(4);
-        let (grid, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), rows as f32 * (ch + gap)), Sense::hover());
-        let installed_versions: Vec<String> = app.state.instances.iter().map(|i| i.game_version.clone()).collect();
-        for (i, family) in families.iter().take(cols * 4).enumerate() {
-            let rect = Rect::from_min_size(
-                Pos2::new(grid.left() + (i % cols) as f32 * (cw + gap), grid.top() + (i / cols) as f32 * (ch + gap)),
-                Vec2::new(cw, ch),
-            );
-            let newest = releases.iter().find(|v| rus_core::versions::family_of(v) == *family).cloned().unwrap_or_default();
-            let response = ui.interact(rect, Id::new(("family", family.as_str())), Sense::click());
-            let hover = ui.ctx().animate_bool_with_time(response.id.with("h"), response.hovered(), D_FAST);
-            let selected = s.family.as_deref() == Some(family.as_str());
-            if let Some(texture) = crate::ui::version_poster(app, &newest) {
-                crate::ui::paint_cover(ui, rect, &texture, radius(R_MD), 1.0 + 0.04 * hover, Color32::WHITE);
-            } else {
-                widgets::skeleton(ui.painter(), rect, R_MD, app.now());
-            }
-            widgets::vertical_fade(ui.painter(), Rect::from_min_max(Pos2::new(rect.left(), rect.center().y - 6.0), rect.max), alpha(BG_0, 0.0), alpha(BG_0, 0.88));
-            let label = rus_core::versions::family_label(family);
-            let g = widgets::galley(ui, &label, semibold(15.0), TEXT_1, f32::INFINITY);
-            ui.painter().galley(Pos2::new(rect.left() + 10.0, rect.bottom() - 26.0), g, TEXT_1);
-            let art = rus_core::versions::art_for(&newest);
-            let g = widgets::galley_line(ui, art.name, caption(), TEXT_2, cw - 60.0);
-            ui.painter().galley(Pos2::new(rect.right() - 10.0 - g.size().x, rect.bottom() - 24.0), g, TEXT_2);
-            if installed_versions.iter().any(|v| rus_core::versions::family_of(v) == *family) {
-                ui.painter().circle_filled(rect.right_top() + Vec2::new(-12.0, 12.0), 4.0, SUCCESS);
-            }
-            ui.painter().rect_stroke(rect, radius(R_MD), if selected { egui::Stroke::new(2.0, ACCENT) } else { line(LINE_2) }, StrokeKind::Inside);
-            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                s.family = Some(family.clone());
-                s.version = Some(newest);
-            }
-        }
-        ui.add_space(8.0);
-        // releases of the chosen family
-        if let Some(family) = s.family.clone() {
-            let list: Vec<&String> = releases.iter().filter(|v| rus_core::versions::family_of(v) == family).collect();
-            ui.horizontal_wrapped(|ui| {
-                for v in list.iter().take(24) {
-                    let on = s.version.as_deref() == Some(v.as_str());
-                    if widgets::toggle_chip(ui, v, on, None).clicked() {
-                        s.version = Some((*v).clone());
+                ui.add_space(18.0);
+                widgets::overline_label(ui, "Loader");
+                let version = s.version.clone().unwrap_or_default();
+                for loader in Loader::ALL {
+                    let supported = rus_core::loaders::supports(loader, &version) || loader == Loader::Horizon;
+                    let available = loader != Loader::Horizon || rus_core::horizon::available_here();
+                    let note = match loader {
+                        Loader::Vanilla => "As Mojang ships it".to_string(),
+                        Loader::Fabric => "Light, fast, most mods".to_string(),
+                        Loader::Quilt => "Runs Fabric mods too".to_string(),
+                        Loader::Forge => "Classic big modpacks".to_string(),
+                        Loader::NeoForge => "Modern Forge fork".to_string(),
+                        Loader::Horizon if !available => "Not for this computer".to_string(),
+                        Loader::Horizon => "Rust rewrite · 26.4.1".to_string(),
+                    };
+                    let note = if supported || loader == Loader::Vanilla {
+                        note
+                    } else {
+                        format!("No {} for {version}", loader.label())
+                    };
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(left_w, 56.0), Sense::hover());
+                    if loader_tile(app, ui, rect, loader, s.loader == loader, supported && available, &note) {
+                        s.loader = loader;
+                        if loader == Loader::Horizon {
+                            s.version = Some(rus_core::horizon::GAME_VERSION.into());
+                            s.family = Some(rus_core::versions::family_of(rus_core::horizon::GAME_VERSION));
+                        }
                     }
+                    ui.add_space(8.0);
                 }
             });
-        }
-        if let Some(v) = &s.version {
-            if !rus_core::loaders::supports(s.loader, v) {
-                ui.add_space(10.0);
-                widgets::notice(ui, Tone::Warning, &format!("{} does not run Minecraft {v}.", s.loader.label()), "Pick another version or loader.", None);
-            }
-        }
+            ui.add_space(gap);
+            // divider
+            let (div, _) = ui.allocate_exact_size(Vec2::new(1.0, 470.0), Sense::hover());
+            ui.painter().line_segment([div.center_top(), div.center_bottom()], line(LINE_1));
+            ui.add_space(gap - 1.0);
+            ui.vertical(|ui| {
+                ui.set_width(total - left_w - gap * 2.0);
+                if s.loader == Loader::Horizon {
+                    horizon_pick(ui);
+                    return;
+                }
+                version_pick(app, ui, s, &releases);
+            });
+        });
     });
     let summary = match (&s.tab, &s.version) {
         (NewTab::Import, _) => "Copies the folder into a new instance; nothing is moved.".to_string(),
-        (_, Some(v)) if s.loader == Loader::Horizon => format!("Horizon on Minecraft {v}. First play installs and prepares it."),
+        (_, Some(v)) if s.loader == Loader::Horizon => {
+            format!("Horizon on Minecraft {v}. First play installs and prepares it.")
+        }
         (_, Some(v)) => format!("{} on Minecraft {v}. Files download on first play.", s.loader.label()),
         _ => "Pick a version.".into(),
     };
@@ -465,6 +436,175 @@ fn new_instance(app: &mut App, ui: &mut Ui, s: &mut NewState, act: &mut Act) {
     }
 }
 
+fn new_tabs(ui: &mut Ui, s: &mut NewState) {
+    let tab = widgets::segmented(ui, Id::new("new-tab"), &["New", "Import"], if s.tab == NewTab::New { 0 } else { 1 });
+    if let Some(t) = tab {
+        s.tab = if t == 0 { NewTab::New } else { NewTab::Import };
+    }
+}
+
+fn horizon_pick(ui: &mut Ui) {
+    widgets::overline_label(ui, "Horizon");
+    let w = ui.available_width();
+    let (art, _) = ui.allocate_exact_size(Vec2::new(w, 150.0), Sense::hover());
+    crate::ui::paint_horizon_art(ui, art, radius(R_LG));
+    let g = widgets::galley(ui, "Horizon", semibold(28.0), TEXT_1, f32::INFINITY);
+    ui.painter().galley(Pos2::new(art.left() + 20.0, art.bottom() - 58.0), g, TEXT_1);
+    let g = widgets::galley(ui, "Minecraft: Java Edition 26.4.1, rewritten in Rust", small(), TEXT_2, f32::INFINITY);
+    ui.painter().galley(Pos2::new(art.left() + 20.0, art.bottom() - 24.0), g, TEXT_2);
+    ui.add_space(16.0);
+    widgets::notice(
+        ui,
+        Tone::Info,
+        "Needs your own copy of Java Edition.",
+        "Horizon builds its resources from the vanilla 26.4.1 files and plays with a Microsoft account that owns the game. Rus Launcher installs Horizon's own signed launcher from Horizon's GitHub releases (checked with SHA-256 and Horizon's signing keys) and the 26.4.1 files it builds from.",
+        None,
+    );
+    ui.add_space(12.0);
+    widgets::para(ui, rus_core::horizon::NOTICE, caption(), TEXT_3);
+    ui.add_space(12.0);
+    if Button::ghost("About Horizon").icon(Icon::External).size(Size::Sm).show(ui).clicked() {
+        let _ = rus_core::paths::open(rus_core::horizon::WEBSITE);
+    }
+}
+
+fn version_pick(app: &mut App, ui: &mut Ui, s: &mut NewState, releases: &[String]) {
+    let mut families: Vec<String> = Vec::new();
+    for v in releases {
+        let f = rus_core::versions::family_of(v);
+        if !families.contains(&f) {
+            families.push(f);
+        }
+    }
+    families.retain(|f| rus_core::versions::GameVersion::parse(f) >= rus_core::versions::GameVersion::parse("1.7"));
+    ui.horizontal(|ui| {
+        widgets::overline_label(ui, "Version");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(egui::RichText::new("Green dot: already in your library").font(caption()).color(TEXT_3));
+        });
+    });
+    let cols = 5;
+    let gap = 10.0;
+    let cw = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
+    let ch = 72.0;
+    let shown = families.len().min(cols * 4);
+    let rows = shown.div_ceil(cols);
+    let (grid, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), rows as f32 * (ch + gap)), Sense::hover());
+    let installed_versions: Vec<String> = app.state.instances.iter().map(|i| i.game_version.clone()).collect();
+    for (i, family) in families.iter().take(shown).enumerate() {
+        let rect = Rect::from_min_size(
+            Pos2::new(grid.left() + (i % cols) as f32 * (cw + gap), grid.top() + (i / cols) as f32 * (ch + gap)),
+            Vec2::new(cw, ch),
+        );
+        let newest = releases.iter().find(|v| rus_core::versions::family_of(v) == *family).cloned().unwrap_or_default();
+        let supported = rus_core::loaders::supports(s.loader, &newest);
+        let response = ui.interact(rect, Id::new(("family", family.as_str())), Sense::click());
+        let hover = ui.ctx().animate_bool_with_time(response.id.with("h"), response.hovered(), D_FAST);
+        let selected = s.family.as_deref() == Some(family.as_str());
+        let tint = if supported { Color32::WHITE } else { Color32::from_gray(90) };
+        if let Some(texture) = crate::ui::version_poster(app, &newest) {
+            crate::ui::paint_cover(ui, rect, &texture, radius(R_MD), 1.0 + 0.04 * hover, tint);
+        } else {
+            widgets::skeleton(ui.painter(), rect, R_MD, app.now());
+        }
+        widgets::vertical_fade(
+            ui.painter(),
+            Rect::from_min_max(Pos2::new(rect.left(), rect.top() + 8.0), rect.max),
+            alpha(BG_0, 0.0),
+            alpha(BG_0, 0.85),
+        );
+        let label = rus_core::versions::family_label(family);
+        let text = if supported { TEXT_1 } else { TEXT_3 };
+        let g = widgets::galley(ui, &label, semibold(15.0), text, f32::INFINITY);
+        ui.painter().galley(Pos2::new(rect.left() + 12.0, rect.bottom() - 40.0), g, text);
+        let sub = if supported {
+            rus_core::versions::art_for(&newest).name.to_string()
+        } else {
+            format!("No {}", s.loader.label())
+        };
+        let g = widgets::galley_line(ui, &sub, caption(), TEXT_2, cw - 20.0);
+        ui.painter().galley(Pos2::new(rect.left() + 12.0, rect.bottom() - 20.0), g, TEXT_2);
+        if installed_versions.iter().any(|v| rus_core::versions::family_of(v) == *family) {
+            ui.painter().circle_filled(rect.right_top() + Vec2::new(-12.0, 12.0), 4.0, SUCCESS);
+        }
+        ui.painter().rect_stroke(
+            rect,
+            radius(R_MD),
+            if selected { egui::Stroke::new(2.0_f32, ACCENT) } else { line(LINE_2) },
+            StrokeKind::Inside,
+        );
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            s.family = Some(family.clone());
+            s.version = Some(newest);
+        }
+    }
+    ui.add_space(10.0);
+    let Some(family) = s.family.clone() else { return };
+    let list: Vec<&String> = releases.iter().filter(|v| rus_core::versions::family_of(v) == family).collect();
+    ui.horizontal(|ui| {
+        widgets::overline_label(ui, &format!("{} releases", rus_core::versions::family_label(&family)));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let n = list.len();
+            ui.label(
+                egui::RichText::new(format!("{n} release{}", if n == 1 { "" } else { "s" }))
+                    .font(caption())
+                    .color(TEXT_3),
+            );
+        });
+    });
+    let w = ui.available_width();
+    for v in list.iter().take(12) {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 44.0), Sense::hover());
+        let response = ui.interact(rect, Id::new(("release", v.as_str())), Sense::click());
+        let hover = ui.ctx().animate_bool_with_time(response.id.with("h"), response.hovered(), D_FAST);
+        let on = s.version.as_deref() == Some(v.as_str());
+        let painter = ui.painter();
+        painter.rect_filled(rect, radius(R_MD), if on { ACCENT_TINT } else { mix(BG_2, BG_3, hover) });
+        painter.rect_stroke(rect, radius(R_MD), line(if on { alpha(ACCENT, 0.8) } else { LINE_1 }), StrokeKind::Inside);
+        icons::paint(
+            painter,
+            Rect::from_center_size(Pos2::new(rect.left() + 24.0, rect.center().y), Vec2::splat(16.0)),
+            Icon::Cube,
+            TEXT_3,
+        );
+        let g = widgets::galley(ui, v, semibold(15.0), TEXT_1, f32::INFINITY);
+        let vw = g.size().x;
+        painter.galley(Pos2::new(rect.left() + 46.0, rect.center().y - g.size().y / 2.0), g, TEXT_1);
+        let art = rus_core::versions::art_for(v);
+        let g = widgets::galley(ui, art.name, body(), TEXT_3, f32::INFINITY);
+        painter.galley(Pos2::new(rect.left() + 56.0 + vw, rect.center().y - g.size().y / 2.0), g, TEXT_3);
+        let have = installed_versions.iter().any(|x| x == *v);
+        let (label, color) = if have { ("In your library", SUCCESS) } else { ("Downloads on first play", TEXT_2) };
+        let size = widgets::chip_size(ui, label, false);
+        let chip = Rect::from_min_size(Pos2::new(rect.right() - 12.0 - size.x, rect.center().y - size.y / 2.0), size);
+        widgets::chip_at(
+            ui,
+            chip,
+            label,
+            None,
+            if have { alpha(SUCCESS, 0.12) } else { BG_3 },
+            if have { alpha(SUCCESS, 0.4) } else { LINE_2 },
+            color,
+        );
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            s.version = Some((*v).clone());
+        }
+        ui.add_space(6.0);
+    }
+    if let Some(v) = &s.version {
+        if !rus_core::loaders::supports(s.loader, v) {
+            ui.add_space(6.0);
+            widgets::notice(
+                ui,
+                Tone::Warning,
+                &format!("{} does not run Minecraft {v}.", s.loader.label()),
+                "Pick another version or loader.",
+                None,
+            );
+        }
+    }
+}
+
 fn default_name(s: &NewState) -> String {
     match (&s.version, s.loader) {
         (_, Loader::Horizon) => "Horizon".to_string(),
@@ -491,7 +631,13 @@ fn import_body(app: &mut App, ui: &mut Ui, s: &mut NewState) {
     if path.extension().is_some_and(|e| e == "mrpack") {
         match rus_core::modrinth::read_pack(&path) {
             Ok(info) => {
-                widgets::notice(ui, Tone::Success, &format!("{} {}", info.name, info.version), &format!("Minecraft {} · {}", info.game_version, info.loader.label()), None);
+                widgets::notice(
+                    ui,
+                    Tone::Success,
+                    &format!("{} {}", info.name, info.version),
+                    &format!("Minecraft {} · {}", info.game_version, info.loader.label()),
+                    None,
+                );
             }
             Err(error) => {
                 widgets::notice(ui, Tone::Danger, "Not a modpack we can read.", &error.to_string(), None);
@@ -499,10 +645,22 @@ fn import_body(app: &mut App, ui: &mut Ui, s: &mut NewState) {
         }
     } else if path.is_dir() {
         let detected = detect(&path);
-        widgets::notice(ui, Tone::Success, "Found a game folder.", &format!("Minecraft {} · {} — change it after import if this is wrong.", detected.1, detected.0.label()), None);
+        widgets::notice(
+            ui,
+            Tone::Success,
+            "Found a game folder.",
+            &format!("Minecraft {} · {} — change it after import if this is wrong.", detected.1, detected.0.label()),
+            None,
+        );
         let _ = app;
     } else {
-        widgets::notice(ui, Tone::Warning, "Nothing there.", "Type the full path of a folder or an .mrpack file.", None);
+        widgets::notice(
+            ui,
+            Tone::Warning,
+            "Nothing there.",
+            "Type the full path of a folder or an .mrpack file.",
+            None,
+        );
     }
 }
 
@@ -514,7 +672,9 @@ fn detect(path: &std::path::Path) -> (Loader, String) {
         // MultiMC/Prism keep it in mmc-pack.json; instance.cfg is enough for a name hint
         let _ = text;
     }
-    if let Ok(text) = std::fs::read_to_string(path.join("../mmc-pack.json")).or_else(|_| std::fs::read_to_string(path.join("mmc-pack.json"))) {
+    if let Ok(text) = std::fs::read_to_string(path.join("../mmc-pack.json"))
+        .or_else(|_| std::fs::read_to_string(path.join("mmc-pack.json")))
+    {
         if let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) {
             for c in json["components"].as_array().cloned().unwrap_or_default() {
                 match c["uid"].as_str() {
@@ -549,13 +709,17 @@ fn import(app: &mut App, s: &NewState) {
             Ok(id) => {
                 if let Some(inst) = app.state.instance_mut(id) {
                     inst.loader_version = info.loader_version.clone();
-                    inst.origin = rus_core::instance::Origin::Modpack { project: info.name.clone(), version: info.version.clone() };
+                    inst.origin = rus_core::instance::Origin::Modpack {
+                        project: info.name.clone(),
+                        version: info.version.clone(),
+                    };
                 }
                 let dir = app.state.instance(id).map(|i| i.path(&app.root)).unwrap_or_default();
                 let threads = app.state.settings.threads();
-                let job = rus_core::task::Job::spawn(rus_core::task::Progress::with_waker(Some(app.waker())), move |p| {
-                    rus_core::modrinth::install_pack(&path, &dir, threads, p).map(|(_, m)| m)
-                });
+                let job =
+                    rus_core::task::Job::spawn(rus_core::task::Progress::with_waker(Some(app.waker())), move |p| {
+                        rus_core::modrinth::install_pack(&path, &dir, threads, p).map(|(_, m)| m)
+                    });
                 app.services.pack_install = Some((id, job));
                 app.save_soon();
                 app.go(Page::Instance(id));
@@ -622,10 +786,14 @@ fn edit(app: &mut App, ui: &mut Ui, s: &mut EditState, act: &mut Act) {
             probe.cover = Cover::Version;
             crate::ui::paint_instance_art(app, ui, rect, &probe, radius(R_SM), 1.0);
             let g = widgets::galley(ui, "Version", caption(), TEXT_1, f32::INFINITY);
-            ui.painter().rect_filled(Rect::from_min_size(rect.left_bottom() - Vec2::new(0.0, 18.0), Vec2::new(rect.width(), 18.0)), radius(R_SM), alpha(BG_0, 0.7));
+            ui.painter().rect_filled(
+                Rect::from_min_size(rect.left_bottom() - Vec2::new(0.0, 18.0), Vec2::new(rect.width(), 18.0)),
+                radius(R_SM),
+                alpha(BG_0, 0.7),
+            );
             ui.painter().galley(Pos2::new(rect.left() + 6.0, rect.bottom() - 16.0), g, TEXT_1);
             if s.cover == Cover::Version {
-                ui.painter().rect_stroke(rect, radius(R_SM), egui::Stroke::new(2.0, ACCENT), StrokeKind::Outside);
+                ui.painter().rect_stroke(rect, radius(R_SM), egui::Stroke::new(2.0_f32, ACCENT), StrokeKind::Outside);
             }
             if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 s.cover = Cover::Version;
@@ -637,7 +805,12 @@ fn edit(app: &mut App, ui: &mut Ui, s: &mut EditState, act: &mut Act) {
                     None => widgets::skeleton(ui.painter(), rect, R_SM, app.now()),
                 }
                 if s.cover == Cover::Poster(art.file.to_string()) {
-                    ui.painter().rect_stroke(rect, radius(R_SM), egui::Stroke::new(2.0, ACCENT), StrokeKind::Outside);
+                    ui.painter().rect_stroke(
+                        rect,
+                        radius(R_SM),
+                        egui::Stroke::new(2.0_f32, ACCENT),
+                        StrokeKind::Outside,
+                    );
                 }
                 if response.on_hover_text(format!("{} · {}", art.version, art.name)).clicked() {
                     s.cover = Cover::Poster(art.file.to_string());
@@ -646,7 +819,11 @@ fn edit(app: &mut App, ui: &mut Ui, s: &mut EditState, act: &mut Act) {
         });
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            Field::new(&mut s.custom, Id::new("edit-custom")).hint("Custom picture: a PNG/JPEG path or https:// address").icon(Icon::Image).width(ui.available_width() - 110.0).show(ui);
+            Field::new(&mut s.custom, Id::new("edit-custom"))
+                .hint("Custom picture: a PNG/JPEG path or https:// address")
+                .icon(Icon::Image)
+                .width(ui.available_width() - 110.0)
+                .show(ui);
             if Button::new("Use").enabled(!s.custom.trim().is_empty()).show(ui).clicked() {
                 s.cover = Cover::Custom(s.custom.trim().to_string());
             }
@@ -655,7 +832,16 @@ fn edit(app: &mut App, ui: &mut Ui, s: &mut EditState, act: &mut Act) {
         widgets::overline_label(ui, "Memory");
         ui.horizontal(|ui| {
             widgets::switch(ui, &mut s.memory_override, Id::new("edit-mem"));
-            widgets::para(ui, if s.memory_override { "Own memory for this instance" } else { "Uses the memory from Settings → Game" }, body(), TEXT_2);
+            widgets::para(
+                ui,
+                if s.memory_override {
+                    "Own memory for this instance"
+                } else {
+                    "Uses the memory from Settings → Game"
+                },
+                body(),
+                TEXT_2,
+            );
         });
         if s.memory_override {
             ui.add(egui::Slider::new(&mut s.memory_gb, 1.0..=16.0).step_by(0.5).suffix(" GB"));
@@ -663,12 +849,22 @@ fn edit(app: &mut App, ui: &mut Ui, s: &mut EditState, act: &mut Act) {
         ui.add_space(18.0);
         if instance.loader != Loader::Horizon {
             widgets::overline_label(ui, "Java and arguments");
-            Field::new(&mut s.java_path, Id::new("edit-java")).hint("Java path (empty: pick automatically)").icon(Icon::Cup).width(ui.available_width()).show(ui);
+            Field::new(&mut s.java_path, Id::new("edit-java"))
+                .hint("Java path (empty: pick automatically)")
+                .icon(Icon::Cup)
+                .width(ui.available_width())
+                .show(ui);
             ui.add_space(8.0);
-            Field::new(&mut s.jvm_args, Id::new("edit-jvm")).hint("Extra JVM arguments, e.g. -XX:+UseZGC").width(ui.available_width()).show(ui);
+            Field::new(&mut s.jvm_args, Id::new("edit-jvm"))
+                .hint("Extra JVM arguments, e.g. -XX:+UseZGC")
+                .width(ui.available_width())
+                .show(ui);
             if instance.loader != Loader::Vanilla {
                 ui.add_space(8.0);
-                Field::new(&mut s.loader_version, Id::new("edit-loader-version")).hint(&format!("{} version (empty: newest stable)", instance.loader.label())).width(ui.available_width()).show(ui);
+                Field::new(&mut s.loader_version, Id::new("edit-loader-version"))
+                    .hint(&format!("{} version (empty: newest stable)", instance.loader.label()))
+                    .width(ui.available_width())
+                    .show(ui);
             }
             ui.add_space(18.0);
         }
@@ -687,7 +883,12 @@ fn edit(app: &mut App, ui: &mut Ui, s: &mut EditState, act: &mut Act) {
                 }
             }
             let pinned = app.state.is_pinned(s.id);
-            if Button::new(if pinned { "Unpin" } else { "Pin to dock" }).icon(Icon::Pin).size(Size::Sm).show(ui).clicked() {
+            if Button::new(if pinned { "Unpin" } else { "Pin to dock" })
+                .icon(Icon::Pin)
+                .size(Size::Sm)
+                .show(ui)
+                .clicked()
+            {
                 if app.state.toggle_pin(s.id) {
                     app.save_soon();
                 } else {
@@ -709,7 +910,12 @@ fn edit(app: &mut App, ui: &mut Ui, s: &mut EditState, act: &mut Act) {
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width() - 200.0);
                 widgets::para(ui, "Delete instance", title(), DANGER);
-                widgets::para(ui, "Removes the instance and its folder: worlds, mods and settings. This cannot be undone.", small(), TEXT_3);
+                widgets::para(
+                    ui,
+                    "Removes the instance and its folder: worlds, mods and settings. This cannot be undone.",
+                    small(),
+                    TEXT_3,
+                );
             });
             if s.confirm_delete {
                 if Button::new("Delete for good").kind(BKind::DangerSolid).show(ui).clicked() {
@@ -740,7 +946,7 @@ fn edit(app: &mut App, ui: &mut Ui, s: &mut EditState, act: &mut Act) {
                 app.toast_info("Name taken", "Another instance already has that name.");
                 return;
             }
-            let memory = s.memory_override.then(|| (s.memory_gb * 1024.0) as u32);
+            let memory = s.memory_override.then_some((s.memory_gb * 1024.0) as u32);
             if let Some(i) = app.state.instance_mut(s.id) {
                 i.cover = s.cover.clone();
                 i.memory_mb = memory;
@@ -780,13 +986,8 @@ fn dependencies(app: &mut App, ui: &mut Ui, plan: &Plan, ticks: &mut [bool], act
     match footer(ui, None, &[Button::new("Cancel"), Button::primary(&label).icon(Icon::Download)]) {
         Some(0) => *act = Act::Close,
         Some(1) => {
-            let optional: Vec<String> = plan
-                .optional
-                .iter()
-                .zip(ticks.iter())
-                .filter(|(_, t)| **t)
-                .map(|((id, _, _), _)| id.clone())
-                .collect();
+            let optional: Vec<String> =
+                plan.optional.iter().zip(ticks.iter()).filter(|(_, t)| **t).map(|((id, _, _), _)| id.clone()).collect();
             services::install_plan(app, plan.clone(), optional);
             *act = Act::Close;
         }
@@ -801,13 +1002,24 @@ fn dep_row(app: &mut App, ui: &mut Ui, title: &str, sub: &str, icon: Option<&str
     crate::ui::paint_project_icon(app, ui, ir, icon, title);
     let g = widgets::galley(ui, title, semibold(14.0), TEXT_1, f32::INFINITY);
     ui.painter().galley(Pos2::new(ir.right() + 12.0, rect.top() + 10.0), g, TEXT_1);
-    let g = widgets::galley(ui, if required { "Required" } else { sub }, caption(), if required { ACCENT_HI } else { TEXT_3 }, f32::INFINITY);
+    let g = widgets::galley(
+        ui,
+        if required { "Required" } else { sub },
+        caption(),
+        if required { ACCENT_HI } else { TEXT_3 },
+        f32::INFINITY,
+    );
     ui.painter().galley(Pos2::new(ir.right() + 12.0, rect.top() + 30.0), g, TEXT_3);
     let sw = Rect::from_min_size(Pos2::new(rect.right() - 54.0, rect.center().y - 11.0), Vec2::new(40.0, 22.0));
     let id = Id::new(("dep", title));
     if required {
         widgets::paint_switch(ui, sw, true, id);
-        icons::paint(ui.painter(), Rect::from_center_size(sw.left_center() - Vec2::new(14.0, 0.0), Vec2::splat(13.0)), Icon::Key, TEXT_4);
+        icons::paint(
+            ui.painter(),
+            Rect::from_center_size(sw.left_center() - Vec2::new(14.0, 0.0), Vec2::splat(13.0)),
+            Icon::Key,
+            TEXT_4,
+        );
     } else {
         let r = ui.interact(sw, id, Sense::click());
         if r.clicked() {
@@ -821,12 +1033,23 @@ fn dep_row(app: &mut App, ui: &mut Ui, title: &str, sub: &str, icon: Option<&str
 /* ------------------------------------------------------------ mod pages */
 
 fn details(app: &mut App, ui: &mut Ui, project: &str, kind: Kind, tab: &mut usize, target: Option<u64>, act: &mut Act) {
-    let loaded = app.services.details.as_ref().filter(|d| d.project.id == project || d.project.slug == project).cloned();
+    let loaded =
+        app.services.details.as_ref().filter(|d| d.project.id == project || d.project.slug == project).cloned();
     let Some(d) = loaded else {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 420.0), Sense::hover());
         widgets::skeleton(ui.painter(), Rect::from_min_size(rect.min, Vec2::new(rect.width(), 180.0)), R_XL, app.now());
-        widgets::skeleton(ui.painter(), Rect::from_min_size(rect.min + Vec2::new(28.0, 210.0), Vec2::new(300.0, 24.0)), R_SM, app.now());
-        widgets::skeleton(ui.painter(), Rect::from_min_size(rect.min + Vec2::new(28.0, 250.0), Vec2::new(rect.width() - 56.0, 80.0)), R_SM, app.now());
+        widgets::skeleton(
+            ui.painter(),
+            Rect::from_min_size(rect.min + Vec2::new(28.0, 210.0), Vec2::new(300.0, 24.0)),
+            R_SM,
+            app.now(),
+        );
+        widgets::skeleton(
+            ui.painter(),
+            Rect::from_min_size(rect.min + Vec2::new(28.0, 250.0), Vec2::new(rect.width() - 56.0, 80.0)),
+            R_SM,
+            app.now(),
+        );
         if !app.services.details_job.busy() {
             *act = Act::Close;
         }
@@ -865,75 +1088,112 @@ fn details(app: &mut App, ui: &mut Ui, project: &str, kind: Kind, tab: &mut usiz
     ui.painter().galley(Pos2::new(icon.right() + 18.0, banner.bottom() - 8.0), g, TEXT_3);
     ui.add_space(34.0);
     egui::Frame::NONE.inner_margin(egui::Margin::symmetric(28, 0)).show(ui, |ui| {
-        let tabs = [("Overview", None), ("Versions", Some(d.versions.len())), ("Gallery", Some(d.project.gallery.len()))];
+        let tabs =
+            [("Overview", None), ("Versions", Some(d.versions.len())), ("Gallery", Some(d.project.gallery.len()))];
         if let Some(t) = widgets::tabs(ui, Id::new("details-tabs"), &tabs, *tab) {
             *tab = t;
         }
     });
     let target_instance = target.and_then(|id| app.state.instance(id).cloned());
-    egui::ScrollArea::vertical().id_salt("details-body").max_height(ui.available_height() - 80.0).auto_shrink([false, true]).show(ui, |ui| {
-        egui::Frame::NONE.inner_margin(egui::Margin::symmetric(28, 16)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            match *tab {
-                0 => {
-                    widgets::para(ui, &d.project.description, body_m(), TEXT_1);
-                    ui.add_space(10.0);
-                    let text = markdown_to_text(&d.project.body);
-                    widgets::para(ui, &text, body(), TEXT_2);
-                }
-                1 => {
-                    for v in d.versions.iter().take(40) {
-                        let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 48.0), Sense::hover());
-                        ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], line(LINE_1));
-                        let g = widgets::galley(ui, &v.version_number, semibold(13.5), TEXT_1, 220.0);
-                        ui.painter().galley(Pos2::new(rect.left(), rect.top() + 6.0), g, TEXT_1);
-                        let line_text = format!("{} · {}", v.loaders.join(", "), v.game_versions.iter().rev().take(4).cloned().collect::<Vec<_>>().join(", "));
-                        let g = widgets::galley_line(ui, &line_text, caption(), TEXT_3, rect.width() - 260.0);
-                        ui.painter().galley(Pos2::new(rect.left(), rect.top() + 26.0), g, TEXT_3);
-                        let badge = match v.version_type.as_str() {
-                            "release" => ("Release", SUCCESS),
-                            "beta" => ("Beta", WARNING),
-                            _ => ("Alpha", DANGER),
-                        };
-                        let bw = widgets::status_pill_width(ui, badge.0, false);
-                        widgets::status_pill(ui, Rect::from_min_size(Pos2::new(rect.right() - 120.0 - bw, rect.center().y - 11.0), Vec2::new(bw, 22.0)), badge.0, badge.1, None);
-                        if let Some(inst) = &target_instance {
-                            let fits = v.game_versions.contains(&inst.game_version)
-                                && (kind != Kind::Mods || inst.loader.modrinth().is_none_or(|l| v.loaders.iter().any(|x| x == l)));
-                            let b = Rect::from_min_size(Pos2::new(rect.right() - 100.0, rect.center().y - 15.0), Vec2::new(100.0, 30.0));
-                            if Button::new("Install").size(Size::Sm).enabled(fits).show_at(ui, b, Id::new(("install-v", v.id.as_str()))).clicked() {
-                                services::plan_install(app, inst.id, kind, d.project.id.clone(), Some(v.id.clone()));
-                                *act = Act::Close;
+    egui::ScrollArea::vertical()
+        .id_salt("details-body")
+        .max_height(ui.available_height() - 80.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            egui::Frame::NONE.inner_margin(egui::Margin::symmetric(28, 16)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                match *tab {
+                    0 => {
+                        widgets::para(ui, &d.project.description, body_m(), TEXT_1);
+                        ui.add_space(10.0);
+                        let text = markdown_to_text(&d.project.body);
+                        widgets::para(ui, &text, body(), TEXT_2);
+                    }
+                    1 => {
+                        for v in d.versions.iter().take(40) {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::new(ui.available_width(), 48.0), Sense::hover());
+                            ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], line(LINE_1));
+                            let g = widgets::galley(ui, &v.version_number, semibold(13.5), TEXT_1, 220.0);
+                            ui.painter().galley(Pos2::new(rect.left(), rect.top() + 6.0), g, TEXT_1);
+                            let line_text = format!(
+                                "{} · {}",
+                                v.loaders.join(", "),
+                                v.game_versions.iter().rev().take(4).cloned().collect::<Vec<_>>().join(", ")
+                            );
+                            let g = widgets::galley_line(ui, &line_text, caption(), TEXT_3, rect.width() - 260.0);
+                            ui.painter().galley(Pos2::new(rect.left(), rect.top() + 26.0), g, TEXT_3);
+                            let badge = match v.version_type.as_str() {
+                                "release" => ("Release", SUCCESS),
+                                "beta" => ("Beta", WARNING),
+                                _ => ("Alpha", DANGER),
+                            };
+                            let bw = widgets::status_pill_width(ui, badge.0, false);
+                            widgets::status_pill(
+                                ui,
+                                Rect::from_min_size(
+                                    Pos2::new(rect.right() - 120.0 - bw, rect.center().y - 11.0),
+                                    Vec2::new(bw, 22.0),
+                                ),
+                                badge.0,
+                                badge.1,
+                                None,
+                            );
+                            if let Some(inst) = &target_instance {
+                                let fits = v.game_versions.contains(&inst.game_version)
+                                    && (kind != Kind::Mods
+                                        || inst.loader.modrinth().is_none_or(|l| v.loaders.iter().any(|x| x == l)));
+                                let b = Rect::from_min_size(
+                                    Pos2::new(rect.right() - 100.0, rect.center().y - 15.0),
+                                    Vec2::new(100.0, 30.0),
+                                );
+                                if Button::new("Install")
+                                    .size(Size::Sm)
+                                    .enabled(fits)
+                                    .show_at(ui, b, Id::new(("install-v", v.id.as_str())))
+                                    .clicked()
+                                {
+                                    services::plan_install(
+                                        app,
+                                        inst.id,
+                                        kind,
+                                        d.project.id.clone(),
+                                        Some(v.id.clone()),
+                                    );
+                                    *act = Act::Close;
+                                }
                             }
                         }
                     }
-                }
-                _ => {
-                    ui.horizontal_wrapped(|ui| {
-                        for g in &d.project.gallery {
-                            let (rect, response) = ui.allocate_exact_size(Vec2::new(250.0, 140.0), Sense::click());
-                            match app.textures.remote(&g.url, 960) {
-                                Some(t) => crate::ui::paint_cover(ui, rect, &t, radius(R_MD), 1.0, Color32::WHITE),
-                                None => widgets::skeleton(ui.painter(), rect, R_MD, app.now()),
+                    _ => {
+                        ui.horizontal_wrapped(|ui| {
+                            for g in &d.project.gallery {
+                                let (rect, response) = ui.allocate_exact_size(Vec2::new(250.0, 140.0), Sense::click());
+                                match app.textures.remote(&g.url, 960) {
+                                    Some(t) => crate::ui::paint_cover(ui, rect, &t, radius(R_MD), 1.0, Color32::WHITE),
+                                    None => widgets::skeleton(ui.painter(), rect, R_MD, app.now()),
+                                }
+                                if response.on_hover_text(g.title.clone().unwrap_or_default()).clicked() {
+                                    let _ = rus_core::paths::open(&g.url);
+                                }
                             }
-                            if response.on_hover_text(g.title.clone().unwrap_or_default()).clicked() {
-                                let _ = rus_core::paths::open(&g.url);
-                            }
-                        }
-                    });
+                        });
+                    }
                 }
-            }
+            });
         });
-    });
     let add_label = target_instance.as_ref().map(|i| format!("Add to {}", i.name)).unwrap_or_else(|| "Add".into());
     let installed = target_instance.as_ref().is_some_and(|i| i.content.values().any(|m| m.project_id == d.project.id));
     let buttons = [
         Button::new("Modrinth page").icon(Icon::External),
-        Button::primary(if installed { "Installed" } else { &add_label }).icon(if installed { Icon::Check } else { Icon::Plus }).enabled(!installed && target_instance.is_some()),
+        Button::primary(if installed { "Installed" } else { &add_label })
+            .icon(if installed { Icon::Check } else { Icon::Plus })
+            .enabled(!installed && target_instance.is_some()),
     ];
     match footer(ui, None, &buttons) {
         Some(0) => {
-            let _ = rus_core::paths::open(&format!("https://modrinth.com/{}/{}", d.project.project_type, d.project.slug));
+            let _ =
+                rus_core::paths::open(&format!("https://modrinth.com/{}/{}", d.project.project_type, d.project.slug));
         }
         Some(1) => {
             if let Some(inst) = target_instance {
@@ -975,8 +1235,9 @@ pub fn markdown_to_text(md: &str) -> String {
         cleaned.push_str(rest);
         let cleaned = cleaned.trim_start_matches("- ").trim_start_matches("* ");
         if cleaned.is_empty() {
-            if !out.ends_with("\n\n") && !out.is_empty() {
-                out.push_str("\n\n");
+            if !out.is_empty() && !out.ends_with("\n\n") {
+                // one blank line between paragraphs
+                out.push_str(if out.ends_with('\n') { "\n" } else { "\n\n" });
             }
         } else {
             if raw.trim_start().starts_with("- ") || raw.trim_start().starts_with("* ") {
@@ -1012,7 +1273,12 @@ fn update(app: &mut App, ui: &mut Ui, act: &mut Act) {
             let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), Sense::hover());
             widgets::progress(ui.painter(), rect, p.fraction(), ACCENT, ui.input(|i| i.time));
             ui.add_space(6.0);
-            widgets::para(ui, &format!("{} of {}", widgets::bytes_label(p.done()), widgets::bytes_label(p.total())), caption(), TEXT_3);
+            widgets::para(
+                ui,
+                &format!("{} of {}", widgets::bytes_label(p.done()), widgets::bytes_label(p.total())),
+                caption(),
+                TEXT_3,
+            );
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
         }
     });
@@ -1042,7 +1308,9 @@ fn update(app: &mut App, ui: &mut Ui, act: &mut Act) {
                 }
             } else if !downloading {
                 let dir = app.data_dir.join("updates");
-                app.services.release_download.start(Some(app.waker()), move |p| rus_core::updater::download(&release, &dir, p));
+                app.services
+                    .release_download
+                    .start(Some(app.waker()), move |p| rus_core::updater::download(&release, &dir, p));
             }
         }
         _ => {}
@@ -1063,7 +1331,11 @@ fn java_missing(app: &mut App, ui: &mut Ui, instance: u64, major: u32, act: &mut
         }
     });
     let busy = app.services.java_job.busy();
-    match footer(ui, None, &[Button::new("Not now"), Button::primary("Download & play").busy(busy).icon(Icon::Download)]) {
+    match footer(
+        ui,
+        None,
+        &[Button::new("Not now"), Button::primary("Download & play").busy(busy).icon(Icon::Download)],
+    ) {
         Some(0) => *act = Act::Close,
         Some(1) if !busy => {
             app.services.sessions.remove(&instance);
@@ -1100,7 +1372,12 @@ fn horizon_sign_in(app: &mut App, ui: &mut Ui, instance: Option<u64>, act: &mut 
                         }
                     });
                     ui.add_space(8.0);
-                    widgets::para(ui, &format!("Open {link} and enter the code. This window closes by itself when you are done."), caption(), TEXT_3);
+                    widgets::para(
+                        ui,
+                        &format!("Open {link} and enter the code. This window closes by itself when you are done."),
+                        caption(),
+                        TEXT_3,
+                    );
                 }
                 _ => {
                     let (r, _) = ui.allocate_exact_size(Vec2::new(24.0, 24.0), Sense::hover());
@@ -1110,12 +1387,22 @@ fn horizon_sign_in(app: &mut App, ui: &mut Ui, instance: Option<u64>, act: &mut 
                 }
             }
         } else if !installed {
-            widgets::notice(ui, Tone::Info, "Horizon's launcher is not installed yet.", "It comes from Horizon's GitHub releases and its signature is checked first.", None);
+            widgets::notice(
+                ui,
+                Tone::Info,
+                "Horizon's launcher is not installed yet.",
+                "It comes from Horizon's GitHub releases and its signature is checked first.",
+                None,
+            );
         }
     });
     let busy = app.services.horizon.sign_in.is_some() || app.services.horizon_job.busy();
     let main = if installed { "Sign in with Microsoft" } else { "Install Horizon" };
-    match footer(ui, Some("Horizon is made by the Horizon Team (LGPL-3.0)."), &[Button::new("Close"), Button::primary(main).busy(busy)]) {
+    match footer(
+        ui,
+        Some("Horizon is made by the Horizon Team (LGPL-3.0)."),
+        &[Button::new("Close"), Button::primary(main).busy(busy)],
+    ) {
         Some(0) => {
             if let Some(mut sign) = app.services.horizon.sign_in.take() {
                 let _ = sign.child.kill();
@@ -1139,7 +1426,15 @@ fn horizon_sign_in(app: &mut App, ui: &mut Ui, instance: Option<u64>, act: &mut 
 fn crash(app: &mut App, ui: &mut Ui, instance: u64, code: Option<i32>, tail: &[String], act: &mut Act) {
     modal_body(ui, |ui| {
         let name = app.state.instance(instance).map(|i| i.name.clone()).unwrap_or_default();
-        widgets::para(ui, &format!("{name} exited with code {}. The last lines it printed:", code.map(|c| c.to_string()).unwrap_or_else(|| "?".into())), body(), TEXT_2);
+        widgets::para(
+            ui,
+            &format!(
+                "{name} exited with code {}. The last lines it printed:",
+                code.map(|c| c.to_string()).unwrap_or_else(|| "?".into())
+            ),
+            body(),
+            TEXT_2,
+        );
         ui.add_space(10.0);
         egui::Frame::NONE.fill(BG_0).corner_radius(radius(R_MD)).inner_margin(egui::Margin::same(14)).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -1148,7 +1443,15 @@ fn crash(app: &mut App, ui: &mut Ui, instance: u64, code: Option<i32>, tail: &[S
             }
         });
     });
-    match footer(ui, None, &[Button::new("Open logs").icon(Icon::Folder), Button::new("Close"), Button::primary("Play again").icon(Icon::Play)]) {
+    match footer(
+        ui,
+        None,
+        &[
+            Button::new("Open logs").icon(Icon::Folder),
+            Button::new("Close"),
+            Button::primary("Play again").icon(Icon::Play),
+        ],
+    ) {
         Some(0) => {
             if let Some(i) = app.state.instance(instance) {
                 let _ = rus_core::paths::open(&i.path(&app.root).join("logs").to_string_lossy());
@@ -1200,19 +1503,14 @@ pub fn open_details(app: &mut App, project: &str, kind: Kind, target: Option<u64
     app.open_modal(Modal::ModDetails { project: project.to_string(), kind, tab: 0, target });
 }
 
-/// Settings jump used by a few modals.
-pub fn go_settings(app: &mut App, section: SettingsSection) {
-    app.modal = None;
-    app.go(Page::Settings(section));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn markdown_flattens() {
-        let text = markdown_to_text("# Title\n\n**Bold** and a [link](https://x).\n\n- one\n- two\n<img src=x>\n![pic](x)");
+        let text =
+            markdown_to_text("# Title\n\n**Bold** and a [link](https://x).\n\n- one\n- two\n<img src=x>\n![pic](x)");
         assert_eq!(text, "Title\n\nBold and a link.\n\n• one\n• two");
     }
 }

@@ -39,19 +39,13 @@ pub use error::{Error, Result};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The user agent every request carries. Modrinth asks for a contactable one.
-pub const USER_AGENT: &str = concat!(
-    "zhufyer/rus-launcher/",
-    env!("CARGO_PKG_VERSION"),
-    " (github.com/zhufyer/rus-launcher)"
-);
+pub const USER_AGENT: &str =
+    concat!("zhufyer/rus-launcher/", env!("CARGO_PKG_VERSION"), " (github.com/zhufyer/rus-launcher)");
 
 /// The repository the launcher updates itself from.
 pub const REPOSITORY: &str = "zhufyer/rus-launcher";
 
 /// Seconds since the Unix epoch, or 0 when the clock is before it.
 pub fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }

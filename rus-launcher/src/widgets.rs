@@ -5,7 +5,8 @@
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Galley, Id, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
+    Color32, CornerRadius, FontId, Galley, Id, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui,
+    Vec2,
 };
 use std::sync::Arc;
 
@@ -21,12 +22,7 @@ pub fn galley(ui: &Ui, text: &str, font: FontId, color: Color32, wrap: f32) -> A
 pub fn galley_spaced(ui: &Ui, text: &str, font: FontId, color: Color32, wrap: f32, spacing: f32) -> Arc<Galley> {
     let mut job = LayoutJob::single_section(
         text.to_string(),
-        TextFormat {
-            font_id: font,
-            color,
-            extra_letter_spacing: spacing,
-            ..Default::default()
-        },
+        TextFormat { font_id: font, color, extra_letter_spacing: spacing, ..Default::default() },
     );
     job.wrap.max_width = wrap;
     if wrap.is_finite() {
@@ -37,31 +33,13 @@ pub fn galley_spaced(ui: &Ui, text: &str, font: FontId, color: Color32, wrap: f3
 
 /// One line, cut with an ellipsis to fit `max` points.
 pub fn galley_line(ui: &Ui, text: &str, font: FontId, color: Color32, max: f32) -> Arc<Galley> {
-    let mut job = LayoutJob::single_section(
-        text.to_string(),
-        TextFormat {
-            font_id: font,
-            color,
-            ..Default::default()
-        },
-    );
+    let mut job =
+        LayoutJob::single_section(text.to_string(), TextFormat { font_id: font, color, ..Default::default() });
     job.wrap.max_width = max.max(1.0);
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
     job.wrap.overflow_character = Some('…');
     ui.fonts(|f| f.layout_job(job))
-}
-
-pub fn paint_text(painter: &Painter, pos: Pos2, anchor: Align2, galley: Arc<Galley>) -> Rect {
-    let rect = anchor.anchor_size(pos, galley.size());
-    painter.galley(rect.min, galley, TEXT_1);
-    rect
-}
-
-/// Paints a single line and returns its rect.
-pub fn text(ui: &Ui, painter: &Painter, pos: Pos2, anchor: Align2, value: &str, font: FontId, color: Color32) -> Rect {
-    let g = galley(ui, value, font, color, f32::INFINITY);
-    paint_text(painter, pos, anchor, g)
 }
 
 pub fn text_width(ui: &Ui, value: &str, font: FontId) -> f32 {
@@ -148,15 +126,7 @@ pub struct Button<'a> {
 
 impl<'a> Button<'a> {
     pub fn new(label: &'a str) -> Self {
-        Self {
-            label,
-            kind: Kind::Secondary,
-            size: Size::Md,
-            icon: None,
-            enabled: true,
-            busy: false,
-            width: None,
-        }
+        Self { label, kind: Kind::Secondary, size: Size::Md, icon: None, enabled: true, busy: false, width: None }
     }
     pub fn primary(label: &'a str) -> Self {
         Self { kind: Kind::Primary, ..Self::new(label) }
@@ -220,15 +190,18 @@ impl<'a> Button<'a> {
             Kind::Primary => {
                 if self.enabled {
                     // soft glow under the button
-                    painter.add(egui::epaint::Shadow {
-                        offset: [0, 6],
-                        blur: 22,
-                        spread: 0,
-                        color: alpha(ACCENT, 0.18 + 0.22 * hover),
-                    }.as_shape(draw, r));
+                    painter.add(
+                        egui::epaint::Shadow {
+                            offset: [0, 6],
+                            blur: 22,
+                            spread: 0,
+                            color: alpha(ACCENT, 0.18 + 0.22 * hover),
+                        }
+                        .as_shape(draw, r),
+                    );
                 }
                 gradient_rect(painter, draw, r, mix(GRAD_TOP, ACCENT_HI, hover * 0.5), GRAD_BOTTOM);
-                (Color32::WHITE, Stroke::new(1.0, alpha(Color32::WHITE, 0.10)))
+                (Color32::WHITE, Stroke::new(1.0_f32, alpha(Color32::WHITE, 0.10)))
             }
             Kind::Secondary => {
                 painter.rect_filled(draw, r, mix(BG_3, BG_4, hover));
@@ -255,26 +228,37 @@ impl<'a> Button<'a> {
             painter.rect_stroke(draw, r, outline, StrokeKind::Inside);
         }
         if response.has_focus() {
-            painter.rect_stroke(draw.expand(2.0), radius(R_SM + 4), Stroke::new(2.0, LINE_FOCUS), StrokeKind::Outside);
+            painter.rect_stroke(
+                draw.expand(2.0),
+                radius(R_SM + 4),
+                Stroke::new(2.0_f32, LINE_FOCUS),
+                StrokeKind::Outside,
+            );
         }
         let fg = if self.enabled { fg } else { alpha(fg, 0.45) };
         let font = self.size.font();
         let label = if self.busy { "" } else { self.label };
-        let text_g = if label.is_empty() {
-            None
-        } else {
-            Some(galley_spaced(ui, label, font, fg, f32::INFINITY, 0.4))
-        };
+        let text_g = if label.is_empty() { None } else { Some(galley_spaced(ui, label, font, fg, f32::INFINITY, 0.4)) };
         let icon_w = if self.icon.is_some() || self.busy { 16.0 } else { 0.0 };
         let gap = if icon_w > 0.0 && text_g.is_some() { 8.0 } else { 0.0 };
         let content = icon_w + gap + text_g.as_ref().map_or(0.0, |g| g.size().x);
         let mut x = draw.center().x - content / 2.0;
         if self.busy {
-            spinner(painter, Rect::from_center_size(Pos2::new(x + 8.0, draw.center().y), Vec2::splat(16.0)), fg, ui.input(|i| i.time));
+            spinner(
+                painter,
+                Rect::from_center_size(Pos2::new(x + 8.0, draw.center().y), Vec2::splat(16.0)),
+                fg,
+                ui.input(|i| i.time),
+            );
             ui.ctx().request_repaint();
             x += 16.0 + gap;
         } else if let Some(icon) = self.icon {
-            icons::paint(painter, Rect::from_center_size(Pos2::new(x + 8.0, draw.center().y), Vec2::splat(16.0)), icon, fg);
+            icons::paint(
+                painter,
+                Rect::from_center_size(Pos2::new(x + 8.0, draw.center().y), Vec2::splat(16.0)),
+                icon,
+                fg,
+            );
             x += 16.0 + gap;
         }
         if let Some(g) = text_g {
@@ -288,18 +272,17 @@ impl<'a> Button<'a> {
     }
 }
 
-/// A square icon button with a tooltip.
-pub fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, size: f32) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-    icon_button_at(ui, rect, response, icon, tip, false)
-}
-
 pub fn icon_button_at(ui: &Ui, rect: Rect, response: Response, icon: Icon, tip: &str, active: bool) -> Response {
     let hover = ui.ctx().animate_bool_with_time(response.id.with("h"), response.hovered() || active, D_FAST);
     let painter = ui.painter();
     painter.rect_filled(rect, radius(R_SM + 2), alpha(BG_4, hover));
     let color = mix(TEXT_3, TEXT_1, hover);
-    icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat((rect.height() * 0.5).min(20.0))), icon, color);
+    icons::paint(
+        painter,
+        Rect::from_center_size(rect.center(), Vec2::splat((rect.height() * 0.5).min(20.0))),
+        icon,
+        color,
+    );
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     if tip.is_empty() {
         response
@@ -367,7 +350,7 @@ pub fn spinner(painter: &Painter, rect: Rect, color: Color32, time: f64) {
             c + Vec2::new(a.cos(), a.sin()) * r
         })
         .collect();
-    painter.add(egui::epaint::PathShape::line(pts, Stroke::new(2.0, color)));
+    painter.add(egui::epaint::PathShape::line(pts, Stroke::new(2.0_f32, color)));
 }
 
 /* ---------------------------------------------------------------- input */
@@ -386,17 +369,7 @@ pub struct Field<'a> {
 
 impl<'a> Field<'a> {
     pub fn new(value: &'a mut String, id: Id) -> Self {
-        Self {
-            value,
-            hint: "",
-            icon: None,
-            id,
-            width: 240.0,
-            height: 38.0,
-            error: false,
-            kbd: None,
-            password: false,
-        }
+        Self { value, hint: "", icon: None, id, width: 240.0, height: 38.0, error: false, kbd: None, password: false }
     }
     pub fn hint(mut self, hint: &'a str) -> Self {
         self.hint = hint;
@@ -412,10 +385,6 @@ impl<'a> Field<'a> {
     }
     pub fn height(mut self, height: f32) -> Self {
         self.height = height;
-        self
-    }
-    pub fn error(mut self, error: bool) -> Self {
-        self.error = error;
         self
     }
     pub fn kbd(mut self, kbd: &'a str) -> Self {
@@ -446,11 +415,21 @@ impl<'a> Field<'a> {
         };
         painter.rect_stroke(rect, r, line(border), StrokeKind::Inside);
         if t > 0.01 {
-            painter.rect_stroke(rect.expand(2.0), radius(R_SM + 4), Stroke::new(3.0, alpha(ACCENT, 0.12 * t)), StrokeKind::Outside);
+            painter.rect_stroke(
+                rect.expand(2.0),
+                radius(R_SM + 4),
+                Stroke::new(3.0_f32, alpha(ACCENT, 0.12 * t)),
+                StrokeKind::Outside,
+            );
         }
         let mut inner = rect.shrink2(Vec2::new(12.0, 0.0));
         if let Some(icon) = self.icon {
-            icons::paint(&painter, Rect::from_center_size(Pos2::new(inner.left() + 8.0, rect.center().y), Vec2::splat(16.0)), icon, TEXT_3);
+            icons::paint(
+                &painter,
+                Rect::from_center_size(Pos2::new(inner.left() + 8.0, rect.center().y), Vec2::splat(16.0)),
+                icon,
+                TEXT_3,
+            );
             inner.min.x += 26.0;
         }
         if let Some(kbd) = self.kbd {
@@ -473,7 +452,10 @@ impl<'a> Field<'a> {
             .vertical_align(egui::Align::Center)
             .password(self.password)
             .margin(Vec2::ZERO);
-        let text_rect = Rect::from_min_max(Pos2::new(inner.left(), rect.top() + 2.0), Pos2::new(inner.right(), rect.bottom() - 2.0));
+        let text_rect = Rect::from_min_max(
+            Pos2::new(inner.left(), rect.top() + 2.0),
+            Pos2::new(inner.right(), rect.bottom() - 2.0),
+        );
         ui.put(text_rect, edit)
     }
 }
@@ -517,11 +499,8 @@ pub fn toggle_chip(ui: &mut Ui, label: &str, on: bool, dot: Option<Color32>) -> 
     let size = chip_size(ui, label, dot.is_some());
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let hover = ui.ctx().animate_bool_with_time(response.id.with("h"), response.hovered(), D_FAST);
-    let (fill, stroke, color) = if on {
-        (ACCENT_TINT_2, alpha(ACCENT, 0.55), TEXT_1)
-    } else {
-        (mix(BG_3, BG_4, hover), LINE_2, TEXT_2)
-    };
+    let (fill, stroke, color) =
+        if on { (ACCENT_TINT_2, alpha(ACCENT, 0.55), TEXT_1) } else { (mix(BG_3, BG_4, hover), LINE_2, TEXT_2) };
     chip_at(ui, rect, label, dot, fill, stroke, color);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -535,7 +514,12 @@ pub fn status_pill(ui: &Ui, rect: Rect, label: &str, color: Color32, icon: Optio
     let mut x = rect.center().x - g.size().x / 2.0;
     if let Some(icon) = icon {
         x += 8.0;
-        icons::paint(painter, Rect::from_center_size(Pos2::new(x - 10.0, rect.center().y), Vec2::splat(12.0)), icon, color);
+        icons::paint(
+            painter,
+            Rect::from_center_size(Pos2::new(x - 10.0, rect.center().y), Vec2::splat(12.0)),
+            icon,
+            color,
+        );
     }
     painter.galley(Pos2::new(x, rect.center().y - g.size().y / 2.0), g, color);
 }
@@ -547,7 +531,7 @@ pub fn status_pill_width(ui: &Ui, label: &str, icon: bool) -> f32 {
 /* --------------------------------------------------------------- switch */
 
 pub fn switch(ui: &mut Ui, on: &mut bool, id: Id) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(40.0, 22.0), Sense::click());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(40.0, 22.0), Sense::hover());
     let response = ui.interact(rect, id, Sense::click());
     if response.clicked() {
         *on = !*on;
@@ -638,7 +622,8 @@ pub fn tabs(ui: &mut Ui, id: Id, items: &[(&str, Option<usize>)], selected: usiz
             );
             let fill = if i == selected { ACCENT_TINT_2 } else { BG_4 };
             painter.rect_filled(pill, radius(R_PILL), fill);
-            let cg = galley(ui, &c.to_string(), caption(), if i == selected { ACCENT_HI } else { TEXT_3 }, f32::INFINITY);
+            let cg =
+                galley(ui, &c.to_string(), caption(), if i == selected { ACCENT_HI } else { TEXT_3 }, f32::INFINITY);
             painter.galley(pill.center() - cg.size() / 2.0, cg, TEXT_3);
         }
         if response.clicked() {
@@ -675,7 +660,10 @@ pub fn progress(painter: &Painter, rect: Rect, fraction: Option<f32>, color: Col
                 // shimmer
                 let phase = (time * 0.8).fract() as f32;
                 let sx = bar.left() + (bar.width() + 80.0) * phase - 80.0;
-                let shine = Rect::from_min_max(Pos2::new(sx.max(bar.left()), bar.top()), Pos2::new((sx + 80.0).min(bar.right()), bar.bottom()));
+                let shine = Rect::from_min_max(
+                    Pos2::new(sx.max(bar.left()), bar.top()),
+                    Pos2::new((sx + 80.0).min(bar.right()), bar.bottom()),
+                );
                 if shine.width() > 1.0 {
                     painter.rect_filled(shine, radius(R_PILL), alpha(Color32::WHITE, 0.18));
                 }
@@ -685,7 +673,10 @@ pub fn progress(painter: &Painter, rect: Rect, fraction: Option<f32>, color: Col
             let phase = (time * 0.7).fract() as f32;
             let w = rect.width() * 0.32;
             let x = rect.left() - w + (rect.width() + w) * phase;
-            let bar = Rect::from_min_max(Pos2::new(x.max(rect.left()), rect.top()), Pos2::new((x + w).min(rect.right()), rect.bottom()));
+            let bar = Rect::from_min_max(
+                Pos2::new(x.max(rect.left()), rect.top()),
+                Pos2::new((x + w).min(rect.right()), rect.bottom()),
+            );
             if bar.width() > 1.0 {
                 painter.rect_filled(bar, radius(R_PILL), color);
             }
@@ -705,8 +696,18 @@ pub fn skeleton(painter: &Painter, rect: Rect, r: u8, time: f64) {
     );
     if band.width() > 1.0 {
         let mid = band.center().x;
-        horizontal_fade(painter, Rect::from_min_max(band.min, Pos2::new(mid, band.max.y)), alpha(BG_4, 0.0), alpha(BG_5, 0.55));
-        horizontal_fade(painter, Rect::from_min_max(Pos2::new(mid, band.min.y), band.max), alpha(BG_5, 0.55), alpha(BG_4, 0.0));
+        horizontal_fade(
+            painter,
+            Rect::from_min_max(band.min, Pos2::new(mid, band.max.y)),
+            alpha(BG_4, 0.0),
+            alpha(BG_5, 0.55),
+        );
+        horizontal_fade(
+            painter,
+            Rect::from_min_max(Pos2::new(mid, band.min.y), band.max),
+            alpha(BG_5, 0.55),
+            alpha(BG_4, 0.0),
+        );
     }
 }
 
@@ -779,7 +780,12 @@ pub fn notice(ui: &mut Ui, tone: Tone, title: &str, text: &str, action: Option<&
     let painter = ui.painter();
     painter.rect_filled(rect, radius(R_MD), alpha(color, 0.08));
     painter.rect_stroke(rect, radius(R_MD), line(alpha(color, 0.3)), StrokeKind::Inside);
-    icons::paint(painter, Rect::from_center_size(Pos2::new(rect.left() + 24.0, rect.center().y), Vec2::splat(18.0)), tone.icon(), color);
+    icons::paint(
+        painter,
+        Rect::from_center_size(Pos2::new(rect.left() + 24.0, rect.center().y), Vec2::splat(18.0)),
+        tone.icon(),
+        color,
+    );
     let mut job = LayoutJob::default();
     job.append(title, 0.0, TextFormat { font_id: semibold(13.0), color: TEXT_1, ..Default::default() });
     job.append(&format!("  {text}"), 0.0, TextFormat { font_id: small(), color: TEXT_2, ..Default::default() });
@@ -806,20 +812,33 @@ pub fn menu_row(ui: &mut Ui, icon: Option<Icon>, label: &str, checked: bool, dan
     let color = if danger { DANGER } else { mix(TEXT_2, TEXT_1, hover) };
     let mut x = rect.left() + 10.0;
     if let Some(icon) = icon {
-        icons::paint(painter, Rect::from_center_size(Pos2::new(x + 8.0, rect.center().y), Vec2::splat(16.0)), icon, color);
+        icons::paint(
+            painter,
+            Rect::from_center_size(Pos2::new(x + 8.0, rect.center().y), Vec2::splat(16.0)),
+            icon,
+            color,
+        );
         x += 26.0;
     }
     let g = galley(ui, label, body_m(), color, f32::INFINITY);
     painter.galley(Pos2::new(x, rect.center().y - g.size().y / 2.0), g, color);
     if checked {
-        icons::paint(painter, Rect::from_center_size(Pos2::new(rect.right() - 16.0, rect.center().y), Vec2::splat(14.0)), Icon::Check, ACCENT);
+        icons::paint(
+            painter,
+            Rect::from_center_size(Pos2::new(rect.right() - 16.0, rect.center().y), Vec2::splat(14.0)),
+            Icon::Check,
+            ACCENT,
+        );
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 pub fn menu_separator(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 9.0), Sense::hover());
-    ui.painter().line_segment([Pos2::new(rect.left() + 6.0, rect.center().y), Pos2::new(rect.right() - 6.0, rect.center().y)], line(LINE_2));
+    ui.painter().line_segment(
+        [Pos2::new(rect.left() + 6.0, rect.center().y), Pos2::new(rect.right() - 6.0, rect.center().y)],
+        line(LINE_2),
+    );
 }
 
 /// The frame every popup and menu uses.
@@ -829,12 +848,7 @@ pub fn popup_frame() -> egui::Frame {
         .stroke(line(LINE_2))
         .corner_radius(radius(R_MD + 2))
         .inner_margin(egui::Margin::same(6))
-        .shadow(egui::epaint::Shadow {
-            offset: [0, 16],
-            blur: 40,
-            spread: 0,
-            color: Color32::from_black_alpha(170),
-        })
+        .shadow(egui::epaint::Shadow { offset: [0, 16], blur: 40, spread: 0, color: Color32::from_black_alpha(170) })
 }
 
 /// A card: raised surface with a hairline.

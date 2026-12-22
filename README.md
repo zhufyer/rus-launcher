@@ -37,49 +37,72 @@
   <a href="https://github.com/obsifox/rus-launcher">github.com/obsifox/rus-launcher</a>
 </p>
 
+## Rus Launcher 0.5
+
+A fast, native Minecraft launcher written in Rust with egui.
+
+- **Every version, every loader**: Vanilla, Fabric, Quilt, Forge and NeoForge, with the right Java found or downloaded for you.
+- **Modrinth built in**: search, install and update mods, resource packs, shader packs and modpacks, dependencies included.
+- **Horizon**: play [Horizon](https://playhorizon.dev), Minecraft: Java Edition 26.4.1 rewritten in Rust, as its own instance type. Rus Launcher installs Horizon's own signed launcher from Horizon's GitHub releases and the vanilla files it builds from. You need your own copy of Java Edition.
+- **One Setup**: a per-user installer (no administrator rights) with shortcuts, an uninstaller, and Horizon as an optional component.
+
 ## Screens
 
-Every shot is the real interface, taken at twice the pixels.
+Every shot is the real interface, rendered headless.
 
 <p align="center">
-  <img src="docs/home.png" alt="Home" width="100%"><br>
-  <sub><b>Home</b> — what is new, and the skin you wear</sub>
+  <img src="docs/home.jpg" alt="Home" width="100%"><br>
+  <sub><b>Home</b> — what is new, and where you left off</sub>
 </p>
 
 <br>
 
 <p align="center">
-  <img src="docs/instance.png" alt="Instances" width="100%"><br>
-  <sub><b>Instances</b> — every client on this machine</sub>
+  <img src="docs/library.jpg" alt="Library" width="100%"><br>
+  <sub><b>Library</b> — every instance on this machine, as a grid or a list</sub>
 </p>
 
 <br>
 
 <p align="center">
-  <img src="docs/directory.png" alt="Directory" width="100%"><br>
-  <sub><b>Directory</b> — what one instance has installed</sub>
+  <img src="docs/instance.jpg" alt="Instance" width="100%"><br>
+  <sub><b>Instance</b> — mods, packs, servers and worlds of one instance</sub>
 </p>
 
 <br>
 
 <p align="center">
-  <img src="docs/mods.png" alt="Mods" width="100%"><br>
-  <sub><b>Mods</b> — Modrinth, searched in the launcher</sub>
+  <img src="docs/browse.jpg" alt="Browse" width="100%"><br>
+  <sub><b>Browse</b> — Modrinth, filtered for the instance you are adding to</sub>
 </p>
 
 <br>
 
 <p align="center">
-  <img src="docs/settings.png" alt="Settings" width="100%"><br>
-  <sub><b>Settings</b> — where the skin comes from, and how it reaches the game</sub>
+  <img src="docs/new-instance.jpg" alt="New instance" width="100%"><br>
+  <sub><b>New instance</b> — a name, a loader and a version</sub>
 </p>
 
 <br>
 
 <p align="center">
-  <img src="docs/update.png" alt="Updates" width="100%"><br>
-  <sub><b>Updates</b> — the launcher asks GitHub, then replaces itself</sub>
+  <img src="docs/setup.jpg" alt="Setup" width="70%"><br>
+  <sub><b>Setup</b> — one package, installed just for you</sub>
 </p>
+
+## Build
+
+```
+cargo build --release -p rus-launcher
+RUS_SETUP_PAYLOAD=target/release/rus-launcher cargo build --release -p gate-install   # Setup with the launcher inside
+cargo test --workspace
+```
+
+`rus-core` holds everything that is not drawing (launch pipeline, Modrinth, Horizon, instances); `rus-launcher` is the egui app; `gate-install` builds `rus-launcher-setup`.
+
+## Horizon
+
+Horizon is made by the Horizon Team and its contributors and released under the GNU LGPL, version 3 or later. Rus Launcher installs Horizon's own launcher from Horizon's official GitHub releases, checks it against Horizon's signing keys and SHA-256 sums, and does not modify it. NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
 <br>
 

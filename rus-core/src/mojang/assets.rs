@@ -41,9 +41,7 @@ impl AssetIndex {
     /// The index for a version: from disk when it matches, else downloaded.
     pub fn ensure(assets_dir: &Path, index: &AssetIndexRef) -> Result<Self> {
         let path = assets_dir.join("indexes").join(format!("{}.json", index.id));
-        let item = Download::new(&index.url, &path)
-            .sha1(index.sha1.as_deref())
-            .size(index.size);
+        let item = Download::new(&index.url, &path).sha1(index.sha1.as_deref()).size(index.size);
         if !item.satisfied() {
             crate::http::download(&item, None)?;
         }
@@ -73,11 +71,8 @@ impl AssetIndex {
         if !self.is_virtual && !self.map_to_resources {
             return Ok(assets_dir.to_path_buf());
         }
-        let target = if self.map_to_resources {
-            game_dir.join("resources")
-        } else {
-            assets_dir.join("virtual").join(index_id)
-        };
+        let target =
+            if self.map_to_resources { game_dir.join("resources") } else { assets_dir.join("virtual").join(index_id) };
         let objects = assets_dir.join("objects");
         for (name, object) in &self.objects {
             if name.contains("..") {
@@ -124,10 +119,9 @@ mod tests {
         let assets = dir.join("assets");
         std::fs::create_dir_all(assets.join("objects/aa")).unwrap();
         std::fs::write(assets.join("objects/aa/aabb"), b"x").unwrap();
-        let index: AssetIndex = serde_json::from_str(
-            r#"{"virtual": true, "objects": {"sound/x.ogg": {"hash": "aabb", "size": 1}}}"#,
-        )
-        .unwrap();
+        let index: AssetIndex =
+            serde_json::from_str(r#"{"virtual": true, "objects": {"sound/x.ogg": {"hash": "aabb", "size": 1}}}"#)
+                .unwrap();
         let out = index.materialize(&assets, "legacy", &dir.join("game")).unwrap();
         assert_eq!(out, assets.join("virtual/legacy"));
         assert_eq!(std::fs::read(out.join("sound/x.ogg")).unwrap(), b"x");
