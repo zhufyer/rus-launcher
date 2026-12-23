@@ -391,6 +391,16 @@ impl<'a> Field<'a> {
         self.kbd = Some(kbd);
         self
     }
+    /// Dots instead of letters.
+    pub fn password(mut self, password: bool) -> Self {
+        self.password = password;
+        self
+    }
+    /// A red border: this field is what went wrong.
+    pub fn error(mut self, error: bool) -> Self {
+        self.error = error;
+        self
+    }
 
     pub fn show(self, ui: &mut Ui) -> Response {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(self.width, self.height), Sense::hover());

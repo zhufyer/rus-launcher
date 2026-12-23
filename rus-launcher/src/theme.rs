@@ -55,6 +55,17 @@ pub const INFO_TINT: Color32 = Color32::from_rgba_premultiplied(12, 20, 31, 31);
 /* ---- identity ---- */
 pub const MODRINTH: Color32 = Color32::from_rgb(0x1b, 0xd9, 0x6a);
 pub const HORIZON: Color32 = Color32::from_rgb(0x7c, 0x8c, 0xff);
+pub const ELYBY: Color32 = Color32::from_rgb(0x3d, 0xc4, 0x95);
+pub const TLAUNCHER: Color32 = Color32::from_rgb(0x4d, 0xa3, 0xff);
+
+/// The badge colour of an account kind.
+pub fn account_color(kind: rus_core::accounts::AccountKind) -> Color32 {
+    match kind {
+        rus_core::accounts::AccountKind::Offline => TEXT_3,
+        rus_core::accounts::AccountKind::ElyBy => ELYBY,
+        rus_core::accounts::AccountKind::TLauncher => TLAUNCHER,
+    }
+}
 
 /* ---- spacing (4-pt) ---- */
 pub const S1: f32 = 4.0;

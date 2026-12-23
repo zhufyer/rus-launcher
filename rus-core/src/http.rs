@@ -117,6 +117,26 @@ pub fn post_json<T: DeserializeOwned>(url: &str, body: &serde_json::Value) -> Re
     serde_json::from_slice(&out).map_err(|e| Error::Parse(format!("{} ({e}).", host(url))))
 }
 
+/// A JSON POST that hands back any status with its body (at most 1 MB), for
+/// APIs whose errors carry meaning, such as auth servers.
+pub fn post_json_raw(url: &str, body: &serde_json::Value) -> Result<(u16, String)> {
+    let response = agent()
+        .post(url)
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json")
+        .send(body.to_string())
+        .map_err(|e| map_error(url, e))?;
+    let status = response.status().as_u16();
+    let mut out = Vec::new();
+    response
+        .into_body()
+        .into_reader()
+        .take(1 << 20)
+        .read_to_end(&mut out)
+        .map_err(|e| Error::Offline(e.to_string()))?;
+    Ok((status, String::from_utf8_lossy(&out).into_owned()))
+}
+
 /// "api.modrinth.com" out of a URL, for messages.
 pub fn host(url: &str) -> &str {
     url.split("//").nth(1).and_then(|rest| rest.split('/').next()).unwrap_or(url)

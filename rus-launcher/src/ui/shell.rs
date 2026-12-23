@@ -198,18 +198,10 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
         line(LINE_2),
     );
 
-    // profile chip
-    let name = app
-        .services
-        .skin
-        .as_ref()
-        .map(|s| s.name.clone())
-        .or_else(|| app.state.settings.skin.account.clone())
-        .unwrap_or_else(|| "Player".into());
-    let sub = match app.services.skin.as_ref() {
-        Some(skin) => format!("{} · {} skin", app.state.settings.skin.source.label(), skin.model),
-        None => "Offline · no skin".to_string(),
-    };
+    // profile chip: the active account
+    let account = crate::accounts::active(app);
+    let name = account.name.clone();
+    let (sub, ready) = account_line(app, &account);
     let sub_w = widgets::text_width(ui, &sub, regular(11.5));
     let name_w = widgets::text_width(ui, &name, semibold(13.5));
     let chip_w = 36.0 + 10.0 + sub_w.max(name_w) + 28.0;
@@ -220,11 +212,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     painter.rect_filled(chip, radius(R_MD), alpha(BG_4, hover));
     let face = Rect::from_min_size(Pos2::new(chip.left() + 4.0, chip.top() + 4.0), Vec2::splat(32.0));
     crate::ui::paint_face(app, ui, face);
-    painter.circle_filled(
-        face.right_bottom() - Vec2::splat(2.0),
-        4.0,
-        if app.services.skin_server.is_some() { SUCCESS } else { TEXT_4 },
-    );
+    painter.circle_filled(face.right_bottom() - Vec2::splat(2.0), 4.0, ready);
     painter.circle_stroke(face.right_bottom() - Vec2::splat(2.0), 4.0, Stroke::new(2.0_f32, BG_0));
     let g = widgets::galley(ui, &name, semibold(13.5), TEXT_1, f32::INFINITY);
     painter.galley(Pos2::new(face.right() + 10.0, chip.top() + 4.0), g, TEXT_1);
@@ -247,7 +235,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     let active = matches!(app.page, Page::Settings(_));
     let r = widgets::icon_button_at(ui, gear, r, Icon::Gear, "Settings", active);
     if r.clicked() {
-        app.go(Page::Settings(SettingsSection::Account));
+        app.go(Page::Settings(SettingsSection::Accounts));
     }
     right -= 42.0;
     let bell = Rect::from_center_size(Pos2::new(right - 18.0, rect.center().y), Vec2::splat(36.0));
@@ -638,13 +626,19 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
                 f32::INFINITY,
             );
             painter.galley(Pos2::new(mx + 18.0, rect.center().y - 19.0), g, TEXT_1);
-            let g = widgets::galley(
-                ui,
-                "The launcher keeps your skin service running while you play.",
-                caption(),
-                TEXT_3,
-                f32::INFINITY,
-            );
+            let player = crate::accounts::active(app);
+            let note = match player.kind {
+                _ if instance.loader == Loader::Horizon => "Signed in with Horizon's own launcher.".to_string(),
+                rus_core::accounts::AccountKind::ElyBy => {
+                    format!("Playing as {} with Ely.by: skins and Ely.by servers work.", player.name)
+                }
+                kind => format!(
+                    "Playing as {} ({}). The launcher keeps your skin service running.",
+                    player.name,
+                    kind.label()
+                ),
+            };
+            let g = widgets::galley_line(ui, &note, caption(), TEXT_3, middle_right - mx);
             painter.galley(Pos2::new(mx, rect.center().y + 6.0), g, TEXT_3);
         }
         Some(Session::Failed { message, .. }) => {
@@ -673,7 +667,14 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
             painter.galley(Pos2::new(mx + 18.0, rect.center().y - gs.y / 2.0), g, TEXT_1);
             let mut x = mx + 18.0 + gs.x + 26.0;
             let memory = instance.memory_mb.unwrap_or(app.state.settings.memory_mb);
+            let player = crate::accounts::active(app);
+            let who = if instance.loader == Loader::Horizon {
+                "Horizon account".to_string()
+            } else {
+                format!("{} · {}", player.name, player.status())
+            };
             let items = [
+                (Icon::User, who),
                 (Icon::Gauge, format!("{} GB memory", (memory as f32 / 1024.0 * 10.0).round() / 10.0)),
                 (Icon::Clock, widgets::ago(instance.last_played)),
             ];
@@ -771,7 +772,7 @@ fn popovers(app: &mut App, ctx: &Context) {
     let screen = ctx.screen_rect();
     let (pos, pivot, width) = match which {
         Popover::Notifications => (Pos2::new(screen.right() - 330.0, TOPBAR_H + 6.0), Align2::RIGHT_TOP, 380.0),
-        Popover::Profile => (Pos2::new(screen.right() - 100.0, TOPBAR_H + 6.0), Align2::RIGHT_TOP, 300.0),
+        Popover::Profile => (Pos2::new(screen.right() - 100.0, TOPBAR_H + 6.0), Align2::RIGHT_TOP, 330.0),
         Popover::Switcher => (Pos2::new(DOCK_W + 24.0, screen.bottom() - PLAYBAR_H - 8.0), Align2::LEFT_BOTTOM, 340.0),
         _ => return,
     };
@@ -846,23 +847,97 @@ fn notifications(app: &mut App, ui: &mut Ui) {
     }
 }
 
+/// The second line under an account's name, and the colour of its dot.
+pub fn account_line(app: &App, account: &rus_core::accounts::Account) -> (String, Color32) {
+    use rus_core::accounts::AccountKind;
+    let skin = app.services.skin.as_ref();
+    match account.kind {
+        AccountKind::ElyBy if account.needs_sign_in => ("Ely.by · sign in again".into(), WARNING),
+        AccountKind::ElyBy if app.services.accounts.checking() => ("Ely.by · checking…".into(), TEXT_4),
+        AccountKind::ElyBy => ("Ely.by · signed in".into(), SUCCESS),
+        AccountKind::TLauncher => match skin {
+            Some(_) => ("TLauncher · skin".into(), if app.services.skin_server.is_some() { SUCCESS } else { TEXT_4 }),
+            None => ("TLauncher · no skin".into(), TEXT_4),
+        },
+        AccountKind::Offline => match skin {
+            Some(skin) => (
+                format!("Offline · {} skin", skin.model),
+                if app.services.skin_server.is_some() { SUCCESS } else { TEXT_4 },
+            ),
+            None => ("Offline · no skin".into(), TEXT_4),
+        },
+    }
+}
+
+/// A small badge with the account kind, for lists.
+pub fn kind_badge(ui: &Ui, pos: Pos2, kind: rus_core::accounts::AccountKind) -> f32 {
+    let color = account_color(kind);
+    let g = widgets::galley(ui, kind.label(), semibold(11.0), color, f32::INFINITY);
+    let rect = Rect::from_min_size(pos, Vec2::new(g.size().x + 14.0, 18.0));
+    ui.painter().rect_filled(rect, radius(R_PILL), alpha(color, 0.14));
+    ui.painter().rect_stroke(rect, radius(R_PILL), line(alpha(color, 0.35)), StrokeKind::Inside);
+    ui.painter().galley(rect.center() - g.size() / 2.0, g, color);
+    rect.width()
+}
+
 fn profile(app: &mut App, ui: &mut Ui) {
+    let active = crate::accounts::active(app);
     ui.horizontal(|ui| {
         ui.add_space(6.0);
         let (r, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
         crate::ui::paint_face(app, ui, r);
         ui.vertical(|ui| {
-            let name = app.services.skin.as_ref().map(|s| s.name.clone()).unwrap_or_else(|| "Player".into());
-            widgets::para(ui, &name, title(), TEXT_1);
-            let (status, tone) = &app.services.skin_status;
-            let status = if status.is_empty() { "Pick a skin source in Settings.".to_string() } else { status.clone() };
-            widgets::para(ui, &status, caption(), tone.color());
+            widgets::para(ui, &active.name, title(), TEXT_1);
+            let (line, color) = account_line(app, &active);
+            widgets::para(ui, &line, caption(), if color == TEXT_4 { TEXT_3 } else { color });
         });
     });
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     widgets::menu_separator(ui);
-    if widgets::menu_row(ui, Some(Icon::User), "Account & skin", false, false).clicked() {
-        app.go(Page::Settings(SettingsSection::Account));
+    widgets::overline_label(ui, "  Accounts");
+    ui.add_space(2.0);
+    let list = app.state.accounts.list.clone();
+    egui::ScrollArea::vertical().id_salt("profile-accounts").max_height(260.0).show(ui, |ui| {
+        for account in list {
+            let on = account.id == active.id;
+            let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 50.0), Sense::click());
+            let hover = ui.ctx().animate_bool_with_time(response.id.with("h"), response.hovered(), D_FAST);
+            ui.painter().rect_filled(rect, radius(R_SM + 2), alpha(BG_5, hover.max(if on { 0.55 } else { 0.0 })));
+            let face = Rect::from_min_size(rect.min + Vec2::new(8.0, 9.0), Vec2::splat(32.0));
+            crate::ui::paint_avatar(app, ui, face, &account);
+            let g = widgets::galley_line(ui, &account.name, semibold(14.0), TEXT_1, rect.width() - 120.0);
+            ui.painter().galley(Pos2::new(face.right() + 12.0, rect.top() + 7.0), g, TEXT_1);
+            let w = kind_badge(ui, Pos2::new(face.right() + 12.0, rect.top() + 26.0), account.kind);
+            if account.needs_sign_in {
+                let g = widgets::galley(ui, "Sign in again", caption(), WARNING, f32::INFINITY);
+                ui.painter().galley(Pos2::new(face.right() + 20.0 + w, rect.top() + 27.0), g, WARNING);
+            }
+            let mark = Rect::from_center_size(Pos2::new(rect.right() - 18.0, rect.center().y), Vec2::splat(15.0));
+            if on {
+                icons::paint(ui.painter(), mark, Icon::Check, ACCENT);
+            } else if account.needs_sign_in {
+                icons::paint(ui.painter(), mark, Icon::Warning, WARNING);
+            }
+            let tip = if on { "Playing as this account".to_string() } else { format!("Play as {}", account.name) };
+            if response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked() {
+                app.popover = None;
+                crate::accounts::switch(app, &account.id);
+            }
+        }
+    });
+    if widgets::menu_row(ui, Some(Icon::Plus), "Add account", false, false).clicked() {
+        app.popover = None;
+        app.open_modal(Modal::AddAccount(crate::ui::modals::AddAccountState::new(
+            rus_core::accounts::AccountKind::ElyBy,
+        )));
+    }
+    if widgets::menu_row(ui, Some(Icon::User), "Manage accounts", false, false).clicked() {
+        app.go(Page::Settings(SettingsSection::Accounts));
+        app.popover = None;
+    }
+    widgets::menu_separator(ui);
+    if widgets::menu_row(ui, Some(Icon::Image), "Skin", false, false).clicked() {
+        app.go(Page::Settings(SettingsSection::Skin));
         app.popover = None;
     }
     if widgets::menu_row(ui, Some(Icon::Sun), "Horizon account", false, false).clicked() {
@@ -871,11 +946,6 @@ fn profile(app: &mut App, ui: &mut Ui) {
     }
     if widgets::menu_row(ui, Some(Icon::Gear), "Settings", false, false).clicked() {
         app.go(Page::Settings(SettingsSection::Game));
-        app.popover = None;
-    }
-    widgets::menu_separator(ui);
-    if widgets::menu_row(ui, Some(Icon::External), "Rus Launcher on GitHub", false, false).clicked() {
-        let _ = rus_core::paths::open("https://github.com/zhufyer/rus-launcher");
         app.popover = None;
     }
 }

@@ -21,6 +21,8 @@ pub enum Error {
     JavaMissing { major: u32 },
     /// The user stopped the work.
     Cancelled,
+    /// An account sign-in that has to be done again (expired, revoked).
+    Auth(String),
     /// Anything else, already phrased for the player.
     Other(String),
 }
@@ -43,6 +45,7 @@ impl fmt::Display for Error {
             Error::Parse(what) => write!(f, "{what}"),
             Error::JavaMissing { major } => write!(f, "Java {major} is missing."),
             Error::Cancelled => write!(f, "Cancelled."),
+            Error::Auth(what) => write!(f, "{what}"),
             Error::Other(what) => write!(f, "{what}"),
         }
     }

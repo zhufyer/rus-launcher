@@ -3,6 +3,7 @@
 //! quit while running. A scrim blurs the page; the window scales in.
 
 use egui::{Color32, Context, Id, Order, Pos2, Rect, Sense, StrokeKind, Ui, Vec2};
+use rus_core::accounts::{Account, AccountKind};
 use rus_core::content::Kind;
 use rus_core::instance::{Cover, Loader};
 
@@ -43,8 +44,49 @@ pub struct EditState {
     pub confirm_delete: bool,
 }
 
+/// The Add account window. Also used to sign in again.
+#[derive(Clone)]
+pub struct AddAccountState {
+    pub kind: AccountKind,
+    /// Offline or TLauncher name.
+    pub name: String,
+    pub login: String,
+    pub password: String,
+    pub totp: String,
+    /// Ely.by asked for the two-factor code.
+    pub need_totp: bool,
+    pub error: Option<String>,
+    pub password_error: bool,
+    /// Signing in again to this account.
+    pub again: Option<String>,
+}
+
+impl AddAccountState {
+    pub fn new(kind: AccountKind) -> Self {
+        Self {
+            kind,
+            name: String::new(),
+            login: String::new(),
+            password: String::new(),
+            totp: String::new(),
+            need_totp: false,
+            error: None,
+            password_error: false,
+            again: None,
+        }
+    }
+
+    pub fn again(account: &Account) -> Self {
+        let mut state = Self::new(AccountKind::ElyBy);
+        state.login = if account.login.is_empty() { account.name.clone() } else { account.login.clone() };
+        state.again = Some(account.name.clone());
+        state
+    }
+}
+
 #[derive(Clone)]
 pub enum Modal {
+    AddAccount(AddAccountState),
     NewInstance(NewState),
     Edit(EditState),
     Dependencies { plan: Plan, ticks: Vec<bool> },
@@ -131,6 +173,8 @@ pub fn show(app: &mut App, ctx: &Context) {
     });
     let (width, title) = match &modal {
         Modal::NewInstance(_) => (1080.0, "New instance"),
+        Modal::AddAccount(s) if s.again.is_some() => (560.0, "Sign in to Ely.by again"),
+        Modal::AddAccount(_) => (560.0, "Add account"),
         Modal::Edit(_) => (760.0, "Edit instance"),
         Modal::Dependencies { .. } => (560.0, "Also install"),
         Modal::ModDetails { .. } => (860.0, ""),
@@ -166,6 +210,7 @@ pub fn show(app: &mut App, ctx: &Context) {
                     }
                     match &mut modal {
                         Modal::NewInstance(s) => new_instance(app, ui, s, &mut act),
+                        Modal::AddAccount(s) => add_account(app, ui, s, &mut act),
                         Modal::Edit(s) => edit(app, ui, s, &mut act),
                         Modal::Dependencies { plan, ticks } => dependencies(app, ui, plan, ticks, &mut act),
                         Modal::ModDetails { project, kind, tab, target } => {
@@ -197,6 +242,7 @@ fn same_kind(current: Option<&Modal>, edited: &Modal) -> bool {
     matches!(
         (current, edited),
         (Some(Modal::NewInstance(_)), Modal::NewInstance(_))
+            | (Some(Modal::AddAccount(_)), Modal::AddAccount(_))
             | (Some(Modal::Edit(_)), Modal::Edit(_))
             | (Some(Modal::Dependencies { .. }), Modal::Dependencies { .. })
             | (Some(Modal::ModDetails { .. }), Modal::ModDetails { .. })
@@ -262,6 +308,195 @@ fn footer(ui: &mut Ui, left: Option<&str>, buttons: &[Button<'_>]) -> Option<usi
         x = r.left() - 10.0;
     }
     clicked
+}
+
+/* ---------------------------------------------------------- add account */
+
+fn add_account(app: &mut App, ui: &mut Ui, s: &mut AddAccountState, act: &mut Act) {
+    let busy = app.services.accounts.sign_in.busy();
+    let mut submit = false;
+    modal_body(ui, |ui| {
+        if s.again.is_none() {
+            let index = AccountKind::ALL.iter().position(|k| *k == s.kind).unwrap_or(0);
+            let labels: Vec<&str> = AccountKind::ALL.iter().map(|k| k.label()).collect();
+            if let Some(i) = widgets::segmented(ui, Id::new("account-kind"), &labels, index) {
+                if !busy {
+                    s.kind = AccountKind::ALL[i];
+                    s.error = None;
+                    s.password_error = false;
+                }
+            }
+            ui.add_space(14.0);
+        }
+        widgets::para(ui, s.kind.about(), small(), TEXT_2);
+        ui.add_space(16.0);
+        let width = ui.available_width();
+        match s.kind {
+            AccountKind::Offline | AccountKind::TLauncher => {
+                let label = if s.kind == AccountKind::TLauncher { "TLauncher nickname" } else { "Name in game" };
+                widgets::overline_label(ui, label);
+                let before = s.name.clone();
+                let r = Field::new(&mut s.name, Id::new("account-name"))
+                    .hint("3 to 16 letters, digits or _")
+                    .icon(Icon::User)
+                    .width(width)
+                    .height(44.0)
+                    .error(s.error.is_some())
+                    .show(ui);
+                if s.name != before {
+                    s.error = None;
+                }
+                if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    submit = true;
+                }
+                if let Some(error) = &s.error {
+                    ui.add_space(6.0);
+                    widgets::para(ui, error, caption(), DANGER);
+                }
+                ui.add_space(14.0);
+                if s.kind == AccountKind::TLauncher {
+                    widgets::notice(
+                        ui,
+                        Tone::Info,
+                        "No TLauncher password here.",
+                        "TLauncher has no sign-in that other launchers may use, so Rus Launcher never asks for your TLauncher password. You play offline as this nickname and wear the skin uploaded to TLauncher for it. Offline-mode servers let you in; servers that check TLauncher or Microsoft logins do not.",
+                        None,
+                    );
+                } else {
+                    widgets::para(
+                        ui,
+                        "Offline accounts wear the skin picked under Settings > Skin.",
+                        caption(),
+                        TEXT_3,
+                    );
+                }
+            }
+            AccountKind::ElyBy => {
+                if let Some(name) = &s.again {
+                    widgets::notice(
+                        ui,
+                        Tone::Warning,
+                        &format!("The sign-in for {name} has expired."),
+                        "Enter your password once more to keep playing online.",
+                        None,
+                    );
+                    ui.add_space(14.0);
+                }
+                widgets::overline_label(ui, "E-mail or nickname");
+                Field::new(&mut s.login, Id::new("ely-login"))
+                    .hint("you@example.com")
+                    .icon(Icon::User)
+                    .width(width)
+                    .height(44.0)
+                    .show(ui);
+                ui.add_space(12.0);
+                widgets::overline_label(ui, "Password");
+                let before = s.password.clone();
+                let r = Field::new(&mut s.password, Id::new("ely-password"))
+                    .hint("Your Ely.by password")
+                    .icon(Icon::Key)
+                    .password(true)
+                    .width(width)
+                    .height(44.0)
+                    .error(s.password_error)
+                    .show(ui);
+                if s.password != before {
+                    s.password_error = false;
+                }
+                if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !s.need_totp {
+                    submit = true;
+                }
+                if s.need_totp {
+                    ui.add_space(12.0);
+                    widgets::overline_label(ui, "Two-factor code");
+                    let r = Field::new(&mut s.totp, Id::new("ely-totp"))
+                        .hint("6 digits from your authenticator app")
+                        .icon(Icon::Shield)
+                        .width(width)
+                        .height(44.0)
+                        .show(ui);
+                    s.totp.retain(|c| c.is_ascii_digit());
+                    s.totp.truncate(8);
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        submit = true;
+                    }
+                }
+                ui.add_space(14.0);
+                if busy {
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                        widgets::spinner(ui.painter(), r, ACCENT, ui.input(|i| i.time));
+                        widgets::para(ui, "Signing in to Ely.by…", small(), TEXT_2);
+                    });
+                    ui.ctx().request_repaint();
+                    ui.add_space(10.0);
+                }
+                if let Some(error) = s.error.clone().filter(|_| !busy) {
+                    let tone = if s.need_totp && s.totp.is_empty() { Tone::Warning } else { Tone::Danger };
+                    let title = match tone {
+                        Tone::Warning => "Two-factor code needed.",
+                        _ => "Could not sign in.",
+                    };
+                    widgets::notice(ui, tone, title, &error, None);
+                    ui.add_space(10.0);
+                }
+                widgets::para(
+                    ui,
+                    &format!(
+                        "Your password goes only to authserver.ely.by and is never saved. The sign-in token is kept: {}",
+                        app.services.accounts.tokens.describe()
+                    ),
+                    caption(),
+                    TEXT_3,
+                );
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if Button::ghost("Create an Ely.by account").icon(Icon::External).size(Size::Sm).show(ui).clicked()
+                    {
+                        let _ = rus_core::paths::open("https://account.ely.by/register");
+                    }
+                    if Button::ghost("Forgot password").icon(Icon::External).size(Size::Sm).show(ui).clicked() {
+                        let _ = rus_core::paths::open("https://account.ely.by/forgot-password");
+                    }
+                });
+            }
+        }
+    });
+    let ready = match s.kind {
+        AccountKind::ElyBy => {
+            !s.login.trim().is_empty() && !s.password.is_empty() && (!s.need_totp || !s.totp.is_empty())
+        }
+        _ => !s.name.trim().is_empty(),
+    };
+    let main = match s.kind {
+        AccountKind::ElyBy => "Sign in",
+        _ => "Add account",
+    };
+    let left = match s.kind {
+        AccountKind::ElyBy => "Ely.by is a free skin system with its own accounts.",
+        AccountKind::TLauncher => "Skin from TLauncher; plays offline.",
+        AccountKind::Offline => "No sign-in needed.",
+    };
+    let clicked = footer(ui, Some(left), &[Button::new("Cancel"), Button::primary(main).enabled(ready).busy(busy)]);
+    if clicked == Some(0) {
+        app.services.accounts.sign_in.cancel();
+        *act = Act::Close;
+        return;
+    }
+    if (clicked == Some(1) || submit) && ready && !busy {
+        match s.kind {
+            AccountKind::ElyBy => {
+                s.error = None;
+                s.password_error = false;
+                let totp = s.need_totp.then(|| s.totp.clone());
+                crate::accounts::start_sign_in(app, s.login.trim().to_string(), s.password.clone(), totp);
+            }
+            kind => match crate::accounts::add_local(app, kind, &s.name) {
+                Ok(()) => *act = Act::Close,
+                Err(error) => s.error = Some(error),
+            },
+        }
+    }
 }
 
 /* --------------------------------------------------------- new instance */

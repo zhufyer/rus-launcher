@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use rus_core::accounts::AccountKind;
 use rus_core::cache::Cache;
 use rus_core::content::Kind;
 use rus_core::error::{Error, Result};
@@ -16,6 +17,7 @@ use rus_core::mojang::Manifest;
 use rus_core::paths::GameRoot;
 use rus_core::state::State;
 use rus_core::task::{Job, Progress, Slot, Waker};
+use rus_core::yggdrasil::Client;
 
 use crate::app::{App, Join, Page};
 use crate::ui::modals::Modal;
@@ -131,6 +133,10 @@ pub struct Services {
     pub skin: Option<rus_core::skins::FoundSkin>,
     pub skin_status: (String, Tone),
     pub skin_server: Option<rus_core::skin::Server>,
+    /// Name and dashed UUID of the active account: who the skin service says
+    /// the player is.
+    pub player: (String, String),
+    pub accounts: crate::accounts::AccountServices,
     pub injector: Option<PathBuf>,
     injector_job: Slot<PathBuf>,
     pub release: Option<rus_core::updater::Release>,
@@ -149,7 +155,7 @@ pub struct Services {
 }
 
 impl Services {
-    pub fn new(waker: Waker) -> Self {
+    pub fn new(waker: Waker, tokens: std::sync::Arc<dyn rus_core::accounts::TokenStore>) -> Self {
         Self {
             waker,
             sessions: HashMap::new(),
@@ -174,6 +180,8 @@ impl Services {
             skin: None,
             skin_status: (String::new(), Tone::Info),
             skin_server: None,
+            player: ("Player".into(), rus_core::skin::offline_uuid("Player")),
+            accounts: crate::accounts::AccountServices::new(tokens),
             injector: None,
             injector_job: Slot::default(),
             release: None,
@@ -207,10 +215,12 @@ impl Services {
             self.release_job.start(self.w(), |_| rus_core::updater::latest());
         }
         self.horizon.installed = horizon::installed(&root.horizon());
-        self.restore_skin(state, data_dir);
+        // the active account's skin comes with crate::accounts::apply
+        let _ = (state, data_dir);
     }
 
-    fn restore_skin(&mut self, state: &State, data_dir: &Path) {
+    /// The skin an offline account wears: the one picked under Settings > Skin.
+    pub fn restore_skin(&mut self, state: &State, data_dir: &Path) {
         let skin = &state.settings.skin;
         if skin.source == rus_core::settings::SkinSource::Local {
             if !skin.local_path.is_empty() {
@@ -239,27 +249,38 @@ impl Services {
 
     /// Hands a skin to the local Yggdrasil service, starting it the first time.
     pub fn wear(&mut self, skin: rus_core::skins::FoundSkin, data_dir: &Path) {
-        let worn = rus_core::skin::Skin {
-            bytes: skin.bytes.clone(),
-            model: if skin.model == "slim" { "slim".into() } else { "default".into() },
-        };
-        match self.skin_server.as_ref() {
-            Some(server) => {
-                server.set_profile(&skin.name, &skin.uuid);
-                server.set_skin(Some(worn));
+        self.wear_as(skin, data_dir, true);
+    }
+
+    /// Shows a skin as the active account's; with `serve`, the local skin
+    /// service hands it to the game under the active account's name.
+    pub fn wear_as(&mut self, skin: rus_core::skins::FoundSkin, data_dir: &Path, serve: bool) {
+        let (name, uuid) = self.player.clone();
+        if serve {
+            let worn = rus_core::skin::Skin {
+                bytes: skin.bytes.clone(),
+                model: if skin.model == "slim" { "slim".into() } else { "default".into() },
+            };
+            match self.skin_server.as_ref() {
+                Some(server) => {
+                    server.set_profile(&name, &uuid);
+                    server.set_skin(Some(worn));
+                }
+                None => {
+                    self.skin_server = rus_core::skin::Server::start(
+                        data_dir,
+                        rus_core::skin::Profile { name, uuid, skin: Some(worn) },
+                    );
+                }
             }
-            None => {
-                self.skin_server = rus_core::skin::Server::start(
-                    data_dir,
-                    rus_core::skin::Profile { name: skin.name.clone(), uuid: skin.uuid.clone(), skin: Some(worn) },
-                );
-            }
+        } else if let Some(server) = self.skin_server.as_ref() {
+            server.set_skin(None);
         }
         self.skin = Some(skin);
         self.ensure_injector(data_dir);
     }
 
-    fn ensure_injector(&mut self, data_dir: &Path) {
+    pub fn ensure_injector(&mut self, data_dir: &Path) {
         if self.injector.is_some() || self.injector_job.busy() {
             return;
         }
@@ -268,21 +289,8 @@ impl Services {
             self.injector = Some(path);
             return;
         }
-        self.injector_job.start(self.w(), move |p| {
-            #[derive(serde::Deserialize)]
-            struct Latest {
-                download_url: String,
-                #[serde(default)]
-                checksums: Option<BTreeMap<String, String>>,
-            }
-            let latest: Latest = rus_core::http::get_json("https://authlib-injector.yushi.moe/artifact/latest.json")?;
-            let mut item = rus_core::http::Download::new(&latest.download_url, &path);
-            if let Some(sha) = latest.checksums.as_ref().and_then(|c| c.get("sha256")) {
-                item = item.hashed(rus_core::hash::Algo::Sha256, sha);
-            }
-            rus_core::http::download(&item, Some(p))?;
-            Ok(path)
-        });
+        let dir = data_dir.to_path_buf();
+        self.injector_job.start(self.w(), move |p| rus_core::skin::ensure_injector(&dir, Some(p)));
     }
 
     pub fn measure_disk(&mut self, id: u64, dir: PathBuf) {
@@ -331,38 +339,32 @@ impl Services {
 
 /* ------------------------------------------------------------- actions */
 
-/// The account the game is told about: the skin service's profile when it
-/// runs (so everyone sees the skin), else an offline account.
+/// The account the game is told about, for Offline and TLauncher accounts:
+/// the skin service's token and profile when it serves a skin (so everyone
+/// sees it), else a plain offline account. Ely.by is handled in [`play`].
 fn account(app: &App) -> (Account, Vec<String>) {
     let s = &app.services;
-    if let (Some(server), Some(skin)) = (s.skin_server.as_ref(), s.skin.as_ref()) {
-        let mut args = Vec::new();
+    let active = crate::accounts::active(app);
+    if let (Some(server), Some(_)) = (s.skin_server.as_ref(), s.skin.as_ref()) {
         if let Some(jar) = s.injector.as_ref() {
-            args = server.jvm_args(jar);
+            server.set_profile(&active.name, &active.uuid);
+            let args = server.jvm_args(jar);
+            let game = server.game_args();
+            let token = game
+                .iter()
+                .position(|a| a == "--accessToken")
+                .and_then(|i| game.get(i + 1).cloned())
+                .unwrap_or_else(|| "0".into());
+            let account = Account {
+                name: active.name.clone(),
+                uuid: active.uuid_plain(),
+                access_token: token,
+                user_type: "mojang".into(),
+            };
+            return (account, args);
         }
-        let game = server.game_args();
-        let token = game
-            .iter()
-            .position(|a| a == "--accessToken")
-            .and_then(|i| game.get(i + 1).cloned())
-            .unwrap_or_else(|| "0".into());
-        let account = Account {
-            name: skin.name.clone(),
-            uuid: skin.uuid.replace('-', ""),
-            access_token: token,
-            user_type: if args.is_empty() { "legacy".into() } else { "mojang".into() },
-        };
-        return (account, args);
     }
-    let name = app.state.settings.skin.account.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
-        let nick = app.state.settings.skin.nickname.trim().to_string();
-        if nick.is_empty() {
-            "Player".into()
-        } else {
-            nick
-        }
-    });
-    (Account::offline(&name), Vec::new())
+    (Account::offline(&active.name), Vec::new())
 }
 
 /// Play: prepare in the background, then start.
@@ -385,7 +387,9 @@ pub fn play(app: &mut App, id: u64, join: Join) {
             prepare_horizon(&root, &cache, threads, &name, &dir, &join_c, p)
         })
     } else {
-        let (account, agent_args) = account(app);
+        let active = crate::accounts::active(app);
+        let (account, agent_args) =
+            if active.kind == AccountKind::ElyBy { (Account::offline(&active.name), Vec::new()) } else { account(app) };
         let mut jvm_args = rus_core::settings::split_args(&app.state.settings.jvm_args);
         jvm_args.extend(rus_core::settings::split_args(&instance.jvm_args));
         let options = launch::Options {
@@ -405,7 +409,29 @@ pub fn play(app: &mut App, id: u64, join: Join) {
             agent_args,
             cache,
         };
-        Job::spawn(Progress::with_waker(Some(waker)), move |p| launch::prepare(&options, p).map(Launchable::Java))
+        if active.kind == AccountKind::ElyBy {
+            let tokens = app.services.accounts.tokens.clone();
+            let data_dir = app.data_dir.clone();
+            Job::spawn(Progress::with_waker(Some(waker)), move |p| {
+                let mut options = options;
+                p.set_stage("Checking your Ely.by sign-in", 0);
+                let checked = rus_core::accounts::check(&Client::ely(), tokens.as_ref(), &active)?;
+                let mut player = active.clone();
+                if let Some((name, uuid)) = checked.profile.clone() {
+                    player.name = name;
+                    player.uuid = uuid;
+                }
+                p.check()?;
+                p.set_stage("Getting authlib-injector", 0);
+                let jar = rus_core::skin::ensure_injector(&data_dir, None)?;
+                let metadata = rus_core::accounts::ely_metadata();
+                options.account = rus_core::accounts::launch_account(&player, &checked.secret);
+                options.agent_args = rus_core::accounts::ely_jvm_args(&jar, metadata.as_deref());
+                launch::prepare(&options, p).map(Launchable::Java)
+            })
+        } else {
+            Job::spawn(Progress::with_waker(Some(waker)), move |p| launch::prepare(&options, p).map(Launchable::Java))
+        }
     };
     app.services.sessions.insert(id, Session::Preparing { job });
 }
@@ -719,6 +745,7 @@ pub fn install_modpack(app: &mut App, project_id: String, title: String, icon: O
 pub fn poll(app: &mut App) {
     let now = app.now();
     poll_sessions(app);
+    crate::accounts::poll(app);
 
     if let Some(result) = app.services.manifest_job.poll() {
         match result {
@@ -857,6 +884,7 @@ fn poll_sessions(app: &mut App) {
     for id in ids {
         let mut next: Option<Session> = None;
         let mut remove = false;
+        let mut needs_sign_in = false;
         match app.services.sessions.get_mut(&id) {
             Some(Session::Preparing { job, .. }) => {
                 if let Some(result) = job.poll() {
@@ -889,6 +917,10 @@ fn poll_sessions(app: &mut App) {
                             }
                         }
                         Err(Error::Cancelled) => remove = true,
+                        Err(Error::Auth(message)) => {
+                            next = Some(Session::Failed { message, java_major: None });
+                            needs_sign_in = true;
+                        }
                         Err(Error::JavaMissing { major }) => {
                             next = Some(Session::Failed {
                                 message: format!("Java {major} is missing."),
@@ -935,7 +967,9 @@ fn poll_sessions(app: &mut App) {
             let started_game = matches!(session, Session::Running { .. });
             if let Session::Failed { message, java_major } = &session {
                 let name = app.state.instance(id).map(|i| i.name.clone()).unwrap_or_default();
-                if message == HORIZON_SIGN_IN {
+                if needs_sign_in {
+                    crate::accounts::launch_needs_sign_in(app);
+                } else if message == HORIZON_SIGN_IN {
                     app.open_modal(Modal::HorizonSignIn { instance: Some(id) });
                 } else if let Some(major) = java_major {
                     app.open_modal(Modal::JavaMissing { instance: id, major: *major });
@@ -1074,12 +1108,15 @@ fn poll_skin(app: &mut App) {
                 let source = s.source.label();
                 app.services.skin_status =
                     (format!("{} wears a {} skin from {source}.", found.name, found.model), Tone::Success);
-                for key in ["skin:face", "skin:front", "skin:back"] {
-                    app.textures.forget(key);
-                }
-                let data_dir = app.data_dir.clone();
-                app.services.wear(found, &data_dir);
                 app.save_soon();
+                // Settings > Skin is the offline accounts' skin
+                if crate::accounts::active(app).kind == AccountKind::Offline {
+                    for key in ["skin:face", "skin:front", "skin:back"] {
+                        app.textures.forget(key);
+                    }
+                    let data_dir = app.data_dir.clone();
+                    app.services.wear(found, &data_dir);
+                }
             }
             Err(error) => {
                 app.services.skin_status = (error.to_string(), Tone::Danger);

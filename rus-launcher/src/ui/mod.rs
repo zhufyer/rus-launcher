@@ -162,6 +162,35 @@ pub fn paint_face(app: &mut App, ui: &Ui, rect: Rect) {
         egui::Image::new((texture.id(), rect.size())).corner_radius(radius(R_SM)).paint_at(ui, rect);
         return;
     }
+    paint_default_face(ui, rect);
+}
+
+/// An account's face in a list: the active one's live skin, the others'
+/// looked up once.
+pub fn paint_avatar(app: &mut App, ui: &Ui, rect: Rect, account: &rus_core::accounts::Account) {
+    if app.state.accounts.active.as_deref() == Some(account.id.as_str()) && app.services.skin.is_some() {
+        paint_face(app, ui, rect);
+        return;
+    }
+    let key = format!("avatar:{}", account.id);
+    let texture = match app.textures.get(&key) {
+        Some(t) => Some(t),
+        None => crate::accounts::avatar(app, account).and_then(|skin| {
+            let views = crate::textures::skin_views(&skin.bytes, skin.model == "slim")?;
+            let ctx = app.ctx.clone();
+            Some(app.textures.put(&ctx, &key, views.face, true))
+        }),
+    };
+    match texture {
+        Some(t) => {
+            egui::Image::new((t.id(), rect.size())).corner_radius(radius(R_SM)).paint_at(ui, rect);
+        }
+        None => paint_default_face(ui, rect),
+    }
+}
+
+/// Steve's face, drawn, for when there is no skin to show.
+pub fn paint_default_face(ui: &Ui, rect: Rect) {
     let painter = ui.painter();
     painter.rect_filled(rect, radius(R_SM), Color32::from_rgb(0x6b, 0x4a, 0x32));
     let unit = rect.width() / 8.0;

@@ -27,7 +27,8 @@ pub fn show(app: &mut App, ui: &mut Ui, section: SettingsSection) {
     nav_ui.painter().galley(r.min, g, TEXT_1);
     for s in SettingsSection::ALL {
         let icon = match s {
-            SettingsSection::Account => Icon::User,
+            SettingsSection::Accounts => Icon::User,
+            SettingsSection::Skin => Icon::Image,
             SettingsSection::Game => Icon::Cube,
             SettingsSection::Java => Icon::Cup,
             SettingsSection::Launcher => Icon::Sliders,
@@ -36,7 +37,7 @@ pub fn show(app: &mut App, ui: &mut Ui, section: SettingsSection) {
         };
         let dot = match s {
             SettingsSection::Launcher => app.services.release.is_some().then_some(ACCENT),
-            SettingsSection::Account => app.services.skin.is_none().then_some(WARNING),
+            SettingsSection::Accounts => app.state.accounts.list.iter().any(|a| a.needs_sign_in).then_some(WARNING),
             _ => None,
         };
         let (row, response) = nav_ui.allocate_exact_size(Vec2::new(nav.width(), 42.0), Sense::click());
@@ -78,7 +79,8 @@ pub fn show(app: &mut App, ui: &mut Ui, section: SettingsSection) {
             ui.set_width(body.width());
             ui.add_space(38.0);
             match section {
-                SettingsSection::Account => account(app, ui),
+                SettingsSection::Accounts => accounts(app, ui),
+                SettingsSection::Skin => account(app, ui),
                 SettingsSection::Game => game(app, ui),
                 SettingsSection::Java => java(app, ui),
                 SettingsSection::Launcher => launcher(app, ui),
@@ -127,12 +129,136 @@ fn row(ui: &mut Ui, label: &str, hint: &str, control: impl FnOnce(&mut Ui)) {
 
 /* -------------------------------------------------------------- account */
 
+fn accounts(app: &mut App, ui: &mut Ui) {
+    use rus_core::accounts::AccountKind;
+    heading(
+        ui,
+        "Accounts",
+        "Who you play as. Switch with one click; the game starts with the active account. Passwords are never stored.",
+    );
+    let active = app.state.accounts.active.clone();
+    let list = app.state.accounts.list.clone();
+    let mut action: Option<(&str, String)> = None;
+    for account in &list {
+        let on = active.as_deref() == Some(account.id.as_str());
+        egui::Frame::NONE
+            .fill(if on { BG_3 } else { BG_2 })
+            .stroke(if on { egui::Stroke::new(1.0_f32, alpha(ACCENT, 0.55)) } else { line(LINE_1) })
+            .corner_radius(radius(R_LG))
+            .inner_margin(egui::Margin::symmetric(18, 14))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (face, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
+                    crate::ui::paint_avatar(app, ui, face, account);
+                    ui.add_space(12.0);
+                    ui.vertical(|ui| {
+                        ui.set_width(ui.available_width() * 0.5);
+                        ui.horizontal(|ui| {
+                            widgets::para(ui, &account.name, semibold(16.0), TEXT_1);
+                            let (r, _) = ui.allocate_exact_size(Vec2::new(90.0, 20.0), Sense::hover());
+                            crate::ui::shell::kind_badge(ui, Pos2::new(r.left() + 4.0, r.top() + 1.0), account.kind);
+                        });
+                        let state = match account.kind {
+                            AccountKind::ElyBy if account.needs_sign_in => {
+                                "The saved sign-in expired. Sign in again to play online.".to_string()
+                            }
+                            AccountKind::ElyBy => format!(
+                                "Signed in{}.",
+                                if account.login.is_empty() { String::new() } else { format!(" as {}", account.login) }
+                            ),
+                            AccountKind::TLauncher => "TLauncher nickname and skin. Plays offline.".into(),
+                            AccountKind::Offline => "Offline name. Skin from Settings > Skin.".into(),
+                        };
+                        let color = if account.needs_sign_in { WARNING } else { TEXT_3 };
+                        widgets::para(ui, &state, small(), color);
+                        widgets::para(ui, &format!("UUID {}", account.uuid), caption(), TEXT_4);
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let remove = if account.kind.signs_in() { "Sign out" } else { "Remove" };
+                        if Button::ghost(remove).size(Size::Sm).show(ui).clicked() {
+                            action = Some(("remove", account.id.clone()));
+                        }
+                        if account.needs_sign_in {
+                            if Button::primary("Sign in again").size(Size::Sm).show(ui).clicked() {
+                                action = Some(("again", account.id.clone()));
+                            }
+                        } else if on {
+                            widgets::chip(ui, "Active", Some(SUCCESS));
+                        } else if Button::new("Use").size(Size::Sm).show(ui).clicked() {
+                            action = Some(("use", account.id.clone()));
+                        }
+                    });
+                });
+            });
+        ui.add_space(10.0);
+    }
+    match action {
+        Some(("remove", id)) => crate::accounts::remove(app, &id),
+        Some(("use", id)) => crate::accounts::switch(app, &id),
+        Some((_, id)) => {
+            if let Some(account) = app.state.accounts.get(&id).cloned() {
+                app.open_modal(crate::ui::modals::Modal::AddAccount(crate::ui::modals::AddAccountState::again(
+                    &account,
+                )));
+            }
+        }
+        None => {}
+    }
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        for kind in [AccountKind::ElyBy, AccountKind::TLauncher, AccountKind::Offline] {
+            let label = match kind {
+                AccountKind::ElyBy => "Sign in with Ely.by",
+                AccountKind::TLauncher => "Add TLauncher nickname",
+                AccountKind::Offline => "Add offline account",
+            };
+            let button = if kind == AccountKind::ElyBy { Button::primary(label) } else { Button::new(label) };
+            if button.icon(Icon::Plus).show(ui).clicked() {
+                app.open_modal(crate::ui::modals::Modal::AddAccount(crate::ui::modals::AddAccountState::new(kind)));
+            }
+            ui.add_space(6.0);
+        }
+    });
+    ui.add_space(22.0);
+    group(ui, |ui| {
+        widgets::para(ui, "How each account works", title(), TEXT_1);
+        ui.add_space(8.0);
+        for (name, text) in [
+            ("Ely.by", "Signs in with your Ely.by e-mail or nickname and password (and your two-factor code if you use one) at authserver.ely.by. The game starts with authlib-injector pointed at Ely.by, so your Ely.by skin shows and online-mode servers that use Ely.by let you in. Before each launch the token is checked and refreshed."),
+            ("TLauncher", "TLauncher offers no sign-in that other launchers may use, so Rus Launcher does not ask for your TLauncher password. It plays offline under your TLauncher nickname and serves the skin uploaded to TLauncher through the local skin service."),
+            ("Offline", "Any name, the skin you pick under Settings > Skin. Single player and offline-mode servers."),
+            ("Microsoft", "Not available here: Microsoft sign-in needs an app registration Rus Launcher does not have. Horizon instances sign in with Horizon's own launcher."),
+        ] {
+            ui.horizontal_wrapped(|ui| {
+                widgets::para(ui, &format!("{name}:  "), semibold(13.0), TEXT_1);
+            });
+            widgets::para(ui, text, small(), TEXT_3);
+            ui.add_space(8.0);
+        }
+        widgets::para(ui, &format!("Sign-in tokens: {}", app.services.accounts.tokens.describe()), caption(), TEXT_3);
+    });
+}
+
 fn account(app: &mut App, ui: &mut Ui) {
     heading(
         ui,
-        "Account & skin",
-        "Where your skin comes from, and how it reaches the game. No account password is ever stored.",
+        "Skin",
+        "The skin offline accounts wear, and how it reaches the game. Ely.by and TLauncher accounts bring their own.",
     );
+    let player = crate::accounts::active(app);
+    if player.kind != rus_core::accounts::AccountKind::Offline {
+        let text = format!(
+            "{} is a {} account, so it wears the skin uploaded to {}. Change it there; it shows here the next time you switch to it. The picker below is for offline accounts.",
+            player.name,
+            player.kind.label(),
+            player.kind.label()
+        );
+        if widgets::notice(ui, Tone::Info, "This account brings its own skin.", &text, Some("Accounts")) {
+            app.go(Page::Settings(SettingsSection::Accounts));
+        }
+        ui.add_space(16.0);
+    }
     let width = ui.available_width();
     let (card, _) = ui.allocate_exact_size(Vec2::new(width, 410.0), Sense::hover());
     ui.painter().rect_filled(card, radius(R_LG), BG_2);
@@ -253,17 +379,17 @@ fn account(app: &mut App, ui: &mut Ui) {
                 .show(ui);
             if Button::primary("Use").show(ui).clicked() {
                 let path = rus_core::paths::expand(&app.settings_ui.local_path);
-                let name = app.settings_ui.nickname.trim().to_string();
-                match rus_core::skins::from_file(&path, if name.is_empty() { "Player" } else { &name }) {
+                match rus_core::skins::from_file(&path, &crate::accounts::active(app).name) {
                     Ok(found) => {
                         app.state.settings.skin.local_path = app.settings_ui.local_path.clone();
-                        app.state.settings.skin.account = Some(found.name.clone());
                         app.services.skin_status = (format!("{} wears the skin from disk.", found.name), Tone::Success);
-                        for k in ["skin:face", "skin:front", "skin:back"] {
-                            app.textures.forget(k);
+                        if crate::accounts::active(app).kind == rus_core::accounts::AccountKind::Offline {
+                            for k in ["skin:face", "skin:front", "skin:back"] {
+                                app.textures.forget(k);
+                            }
+                            let data_dir = app.data_dir.clone();
+                            app.services.wear(found, &data_dir);
                         }
-                        let data_dir = app.data_dir.clone();
-                        app.services.wear(found, &data_dir);
                         app.save_soon();
                     }
                     Err(error) => app.services.skin_status = (error.to_string(), Tone::Danger),
@@ -271,12 +397,12 @@ fn account(app: &mut App, ui: &mut Ui) {
             }
         });
         s.add_space(8.0);
-        widgets::overline_label(&mut s, "Name in game");
-        Field::new(&mut app.settings_ui.nickname, Id::new("skin-nick-local"))
-            .hint("Player")
-            .icon(Icon::User)
-            .width(side.width())
-            .show(&mut s);
+        widgets::para(
+            &mut s,
+            &format!("Worn by offline accounts. You play as {}; switch accounts under Accounts.", player.name),
+            caption(),
+            TEXT_3,
+        );
     } else {
         widgets::overline_label(&mut s, &format!("{} name", source.label()));
         s.horizontal(|ui| {
@@ -306,7 +432,7 @@ fn account(app: &mut App, ui: &mut Ui) {
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width() * 0.6);
                 widgets::para(ui, "In game", title(), TEXT_1);
-                widgets::para(ui, "Rus Launcher runs a small skin service on your PC and points the game at it with authlib-injector, so everyone on a server sees your skin. Offline play only; Microsoft logins are not used here.", small(), TEXT_3);
+                widgets::para(ui, "For offline and TLauncher accounts, Rus Launcher runs a small skin service on your PC and points the game at it with authlib-injector, so everyone on a server sees your skin. Ely.by accounts use Ely.by's own service.", small(), TEXT_3);
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let ready = app.services.skin_server.as_ref().map(|s| s.port());

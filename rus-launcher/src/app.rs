@@ -24,7 +24,8 @@ use crate::ui::toasts::Toasts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsSection {
-    Account,
+    Accounts,
+    Skin,
     Game,
     Java,
     Launcher,
@@ -33,8 +34,9 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 6] = [
-        SettingsSection::Account,
+    pub const ALL: [SettingsSection; 7] = [
+        SettingsSection::Accounts,
+        SettingsSection::Skin,
         SettingsSection::Game,
         SettingsSection::Java,
         SettingsSection::Launcher,
@@ -43,7 +45,8 @@ impl SettingsSection {
     ];
     pub fn label(self) -> &'static str {
         match self {
-            SettingsSection::Account => "Account & skin",
+            SettingsSection::Accounts => "Accounts",
+            SettingsSection::Skin => "Skin",
             SettingsSection::Game => "Game",
             SettingsSection::Java => "Java",
             SettingsSection::Launcher => "Launcher",
@@ -233,7 +236,7 @@ impl App {
         let mut app = Self {
             textures: Textures::new(cache.clone()),
             modrinth: Modrinth::new(cache.clone()),
-            services: Services::new(waker),
+            services: Services::new(waker, rus_core::accounts::store_for(&data_dir)),
             ctx,
             data_dir,
             state,
@@ -277,6 +280,7 @@ impl App {
             app.dirty = true;
         }
         app.services.boot(&app.state, &app.root, &app.cache, &app.data_dir);
+        crate::accounts::apply(&mut app);
         if let Some(plan) = app.screenshot.clone() {
             plan.apply(&mut app);
         }

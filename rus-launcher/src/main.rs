@@ -4,6 +4,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity, clippy::large_enum_variant)]
 //! Rus Launcher: a Minecraft launcher by Obsifox Studio.
 
+mod accounts;
 mod app;
 mod icons;
 mod services;

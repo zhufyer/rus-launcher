@@ -23,4 +23,8 @@ tar.workspace = true
 ed25519-dalek.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
 
+# account tokens go to the Windows Credential Manager; elsewhere a 0600 file
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+
 [dev-dependencies]

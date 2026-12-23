@@ -161,6 +161,28 @@ impl Server {
     }
 }
 
+/// authlib-injector's jar in the data dir, downloaded once from its official
+/// site and checked against the SHA-256 it publishes.
+pub fn ensure_injector(data_dir: &Path, progress: Option<&crate::task::Progress>) -> crate::Result<std::path::PathBuf> {
+    let path = data_dir.join("authlib-injector.jar");
+    if path.is_file() {
+        return Ok(path);
+    }
+    #[derive(serde::Deserialize)]
+    struct Latest {
+        download_url: String,
+        #[serde(default)]
+        checksums: Option<std::collections::BTreeMap<String, String>>,
+    }
+    let latest: Latest = crate::http::get_json("https://authlib-injector.yushi.moe/artifact/latest.json")?;
+    let mut item = crate::http::Download::new(&latest.download_url, &path);
+    if let Some(sha) = latest.checksums.as_ref().and_then(|c| c.get("sha256")) {
+        item = item.hashed(crate::hash::Algo::Sha256, sha);
+    }
+    crate::http::download(&item, progress)?;
+    Ok(path)
+}
+
 /// The uuid every offline launcher and server builds for a name, so the
 /// player keeps the same one wherever they go.
 pub fn offline_uuid(name: &str) -> String {

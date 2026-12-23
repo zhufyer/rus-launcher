@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::accounts::Accounts;
 use crate::error::{Error, IoContext, Result};
 use crate::instance::{Cover, Instance, Loader, Origin, Pending, Server};
 use crate::paths::{self, GameRoot};
@@ -35,6 +36,9 @@ pub struct State {
     /// Set when this state was converted from an older launcher.
     #[serde(default)]
     pub migrated_from: Option<u32>,
+    /// Who plays. Tokens are not in here; see [`crate::accounts`].
+    #[serde(default)]
+    pub accounts: Accounts,
 }
 
 fn one() -> u64 {
@@ -51,6 +55,7 @@ impl Default for State {
             settings: Settings::default(),
             next_id: 1,
             migrated_from: None,
+            accounts: Accounts::default(),
         }
     }
 }
@@ -65,13 +70,17 @@ impl State {
     pub fn load(data_dir: &Path) -> State {
         let path = Self::file(data_dir);
         let Ok(text) = std::fs::read_to_string(&path) else {
-            return State::default();
+            let mut state = State::default();
+            state.repair();
+            return state;
         };
         match Self::parse(&text) {
             Ok(state) => state,
             Err(_) => {
                 let _ = std::fs::rename(&path, data_dir.join("state.broken.json"));
-                State::default()
+                let mut state = State::default();
+                state.repair();
+                state
             }
         }
     }
@@ -104,6 +113,21 @@ impl State {
             self.next_id = max + 1;
         }
         self.format = FORMAT;
+        let fallback = self.player_name();
+        self.accounts.ensure(&fallback);
+    }
+
+    /// The single player name 0.5.0 and older kept, which becomes the first
+    /// offline account.
+    fn player_name(&self) -> String {
+        let skin = &self.settings.skin;
+        skin.account.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
+            if skin.nickname.trim().is_empty() {
+                "Player".into()
+            } else {
+                skin.nickname.clone()
+            }
+        })
     }
 
     /// Where the shared game files live.
@@ -374,6 +398,11 @@ mod tests {
         assert!(!state.settings.close_on_play);
         assert_eq!(state.settings.skin.source, SkinSource::TLauncher);
         assert_eq!(state.next_id, 3);
+        // the old single player name becomes the first, active, offline account
+        let active = state.accounts.active().unwrap();
+        assert_eq!(active.name, "Notch");
+        assert_eq!(active.kind, crate::accounts::AccountKind::Offline);
+        assert_eq!(state.accounts.list.len(), 1);
     }
 
     #[test]
@@ -404,6 +433,7 @@ mod tests {
         assert!(!dir.join("instances/Survival copy").exists());
         assert!(!state.rename(a, "survival 2"));
         assert!(state.rename(a, "Main"));
+        state.repair();
         state.save(&dir).unwrap();
         assert_eq!(State::load(&dir), state);
         std::fs::remove_dir_all(&dir).unwrap();

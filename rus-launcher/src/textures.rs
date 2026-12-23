@@ -237,6 +237,19 @@ pub fn skin_views(bytes: &[u8], slim: bool) -> Option<SkinViews> {
         image
     };
     let legacy = image.height() == 32;
+    let mut image = image;
+    if legacy {
+        // the game's "Notch hack": an old 64x32 skin whose hat layer has no
+        // see-through pixel at all draws no hat (many fill it with black)
+        let opaque = (0..16).all(|y| (32..64).all(|x| image.get_pixel(x, y)[3] == 255));
+        if opaque {
+            for y in 0..16 {
+                for x in 32..64 {
+                    image.put_pixel(x, y, image::Rgba([0, 0, 0, 0]));
+                }
+            }
+        }
+    }
     let arm = if slim { 3 } else { 4 };
 
     let mut face = image::RgbaImage::new(8, 8);
@@ -319,5 +332,17 @@ mod tests {
         assert_eq!(views.front.size, [16, 32]);
         assert_eq!(views.face.pixels[9], egui::Color32::from_rgb(255, 0, 0));
         assert!(skin_views(b"nope", false).is_none());
+    }
+
+    #[test]
+    fn legacy_skin_with_a_solid_hat_shows_the_face() {
+        let mut img = image::RgbaImage::from_pixel(64, 32, image::Rgba([0, 0, 0, 255]));
+        img.put_pixel(9, 9, image::Rgba([200, 150, 120, 255]));
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let views = skin_views(&png, false).unwrap();
+        assert_eq!(views.face.pixels[9], egui::Color32::from_rgb(200, 150, 120));
     }
 }

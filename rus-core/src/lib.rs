@@ -9,6 +9,7 @@
 //! Long work runs on worker threads and reports through [`task::Progress`], so
 //! the UI thread only ever polls.
 
+pub mod accounts;
 pub mod cache;
 pub mod content;
 pub mod error;
@@ -32,6 +33,7 @@ pub mod task;
 pub mod updater;
 pub mod versions;
 pub mod worlds;
+pub mod yggdrasil;
 
 pub use error::{Error, Result};
 

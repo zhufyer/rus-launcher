@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, rebuild-0.5]
+    branches: [main, rebuild-0.5, accounts]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -125,6 +125,10 @@ jobs:
           for page in home library browse; do
             RUS_SHOT="shots/$page.png" RUS_SHOT_PAGE=$page RUS_SHOT_WAIT=6 timeout 90 xvfb-run -a -s "-screen 0 1440x900x24" target/release/rus-launcher || echo "screenshot $page failed"
           done
+          for modal in profile add-account add-account-tlauncher; do
+            RUS_SHOT="shots/accounts-$modal.png" RUS_SHOT_PAGE=home RUS_SHOT_MODAL=$modal RUS_SHOT_WAIT=6 timeout 90 xvfb-run -a -s "-screen 0 1440x900x24" target/release/rus-launcher || echo "screenshot $modal failed"
+          done
+          RUS_SHOT=shots/settings-accounts.png RUS_SHOT_PAGE=settings-accounts RUS_SHOT_WAIT=6 timeout 90 xvfb-run -a -s "-screen 0 1440x900x24" target/release/rus-launcher || echo "screenshot settings-accounts failed"
           RUS_SHOT=shots/setup.png timeout 60 xvfb-run -a -s "-screen 0 1440x900x24" target/release/rus-launcher-setup || echo "setup screenshot failed"
           ls -l shots
       - name: Package

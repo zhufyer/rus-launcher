@@ -3,7 +3,8 @@
 //!
 //! * `RUS_SHOT=/path/out.png` – where to write the picture, then exit
 //! * `RUS_SHOT_PAGE=home | library | library-list | browse | settings-<section> | instance-<n>-<tab>`
-//! * `RUS_SHOT_MODAL=new | new-horizon | edit | horizon-sign-in | palette`
+//! * `RUS_SHOT_MODAL=new | new-horizon | edit | horizon-sign-in | palette | profile |
+//!   add-account | add-account-2fa | add-account-wrong | add-account-tlauncher | add-account-offline`
 //! * `RUS_SHOT_WAIT=seconds` – how long to let pictures and searches settle (default 6)
 
 use std::sync::Arc;
@@ -11,7 +12,8 @@ use std::sync::Arc;
 use egui::Context;
 
 use crate::app::{App, InstanceTab, Page, SettingsSection};
-use crate::ui::modals::Modal;
+use crate::ui::modals::{AddAccountState, Modal};
+use rus_core::accounts::AccountKind;
 
 #[derive(Clone, Debug)]
 pub struct ShotPlan {
@@ -51,7 +53,8 @@ impl ShotPlan {
                     "launcher" => SettingsSection::Launcher,
                     "horizon" => SettingsSection::Horizon,
                     "about" => SettingsSection::About,
-                    _ => SettingsSection::Account,
+                    "skin" => SettingsSection::Skin,
+                    _ => SettingsSection::Accounts,
                 };
                 app.page = Page::Settings(section);
             }
@@ -87,6 +90,32 @@ impl ShotPlan {
                 }
             }
             "horizon-sign-in" => app.modal = Some(Modal::HorizonSignIn { instance: None }),
+            "add-account" | "add-account-elyby" => {
+                app.modal = Some(Modal::AddAccount(AddAccountState::new(AccountKind::ElyBy)))
+            }
+            "add-account-2fa" => {
+                let mut form = AddAccountState::new(AccountKind::ElyBy);
+                form.login = "steve@example.com".into();
+                form.password = "password".into();
+                form.need_totp = true;
+                form.error = Some(rus_core::yggdrasil::AuthError::TwoFactorRequired.to_string());
+                app.modal = Some(Modal::AddAccount(form));
+            }
+            "add-account-wrong" => {
+                let mut form = AddAccountState::new(AccountKind::ElyBy);
+                form.login = "steve@example.com".into();
+                form.password = "password".into();
+                form.password_error = true;
+                form.error = Some(rus_core::yggdrasil::AuthError::WrongCredentials.to_string());
+                app.modal = Some(Modal::AddAccount(form));
+            }
+            "add-account-tlauncher" => {
+                let mut form = AddAccountState::new(AccountKind::TLauncher);
+                form.name = "Notch".into();
+                app.modal = Some(Modal::AddAccount(form));
+            }
+            "add-account-offline" => app.modal = Some(Modal::AddAccount(AddAccountState::new(AccountKind::Offline))),
+            "profile" => app.popover = Some(crate::ui::shell::Popover::Profile),
             "palette" => app.palette = Some(crate::ui::palette::Palette::new(0.0)),
             _ => {}
         }
