@@ -130,10 +130,14 @@ fn toolbar(app: &mut App, ui: &mut Ui) {
             app.library.filter = i;
         }
         ui.add_space(8.0);
+        // the search takes what the sort and view controls leave
+        let sort_w = widgets::text_width(ui, &format!("Sort  {}", app.state.settings.library_sort.label()), body_m());
+        let right = 84.0 + 8.0 + sort_w + 64.0 + 12.0;
+        let search_w = (ui.available_width() - right).clamp(150.0, 320.0);
         Field::new(&mut app.library.query, Id::new("lib-search"))
-            .hint("Search installed instances")
+            .hint(if search_w < 230.0 { "Search" } else { "Search installed instances" })
             .icon(Icon::Search)
-            .width(280.0)
+            .width(search_w)
             .height(36.0)
             .show(ui);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

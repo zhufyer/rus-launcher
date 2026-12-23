@@ -32,6 +32,7 @@ pub mod state;
 pub mod task;
 pub mod updater;
 pub mod versions;
+pub mod window_frame;
 pub mod worlds;
 pub mod yggdrasil;
 

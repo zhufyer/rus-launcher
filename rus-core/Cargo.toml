@@ -26,5 +26,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 # account tokens go to the Windows Credential Manager; elsewhere a 0600 file
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+# the custom title bar fix (window_frame.rs)
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]

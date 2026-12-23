@@ -932,6 +932,7 @@ dependencies = [
  "eframe",
  "flate2",
  "image",
+ "raw-window-handle",
  "rus-core",
  "serde",
  "serde_json",
@@ -2417,6 +2418,7 @@ dependencies = [
  "sha2",
  "tar",
  "ureq",
+ "windows-sys 0.59.0",
  "zip",
 ]
 
@@ -2428,6 +2430,7 @@ dependencies = [
  "egui",
  "image",
  "include_dir",
+ "raw-window-handle",
  "rus-core",
  "serde",
  "serde_json",

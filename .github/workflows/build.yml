@@ -130,6 +130,14 @@ jobs:
           done
           RUS_SHOT=shots/settings-accounts.png RUS_SHOT_PAGE=settings-accounts RUS_SHOT_WAIT=6 timeout 90 xvfb-run -a -s "-screen 0 1440x900x24" target/release/rus-launcher || echo "screenshot settings-accounts failed"
           RUS_SHOT=shots/setup.png timeout 60 xvfb-run -a -s "-screen 0 1440x900x24" target/release/rus-launcher-setup || echo "setup screenshot failed"
+          # the window at the minimum, a common and a large size (docs/WINDOW.md)
+          for size in 1024x640 1280x800 1920x1080; do
+            for page in home library instance-0-overview; do
+              RUS_SHOT="shots/uifix-$page-$size.png" RUS_SHOT_PAGE=$page RUS_SHOT_SIZE=$size RUS_SHOT_WAIT=6 timeout 90 xvfb-run -a -s "-screen 0 ${size}x24" target/release/rus-launcher || echo "screenshot $page $size failed"
+            done
+            RUS_SHOT="shots/uifix-modal-new-$size.png" RUS_SHOT_PAGE=home RUS_SHOT_MODAL=new RUS_SHOT_SIZE=$size RUS_SHOT_WAIT=6 timeout 90 xvfb-run -a -s "-screen 0 ${size}x24" target/release/rus-launcher || echo "screenshot new $size failed"
+            RUS_SHOT="shots/uifix-setup-$size.png" timeout 60 xvfb-run -a -s "-screen 0 ${size}x24" target/release/rus-launcher-setup || echo "setup screenshot $size failed"
+          done
           ls -l shots
       - name: Package
         run: |

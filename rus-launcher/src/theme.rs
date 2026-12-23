@@ -90,6 +90,15 @@ pub const TOPBAR_H: f32 = 56.0;
 pub const DOCK_W: f32 = 76.0;
 pub const PLAYBAR_H: f32 = 88.0;
 pub const PAGE_PAD: f32 = 40.0;
+/// Top bar grid: outer padding, the window buttons, icon buttons, gaps.
+pub const TOP_PAD: f32 = 10.0;
+pub const WIN_BTN: Vec2 = Vec2::new(40.0, 32.0);
+pub const WIN_GAP: f32 = 2.0;
+pub const ICON_BTN: f32 = 36.0;
+pub const ICON_GAP: f32 = 6.0;
+pub const TOP_GAP: f32 = 14.0;
+pub const SEARCH_MIN_W: f32 = 200.0;
+pub const SEARCH_MAX_W: f32 = 320.0;
 
 /* ---- motion (seconds) ---- */
 pub const D_FAST: f32 = 0.12;

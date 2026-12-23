@@ -101,19 +101,18 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     painter.rect_filled(rect, 0.0, BG_0);
     painter.line_segment([rect.left_bottom(), rect.right_bottom()], line(LINE_1));
 
-    // drag to move the window, double-click to maximize
+    // drag to move the window, double-click to maximize or restore
     let drag = ui.interact(rect, Id::new("topbar-drag"), Sense::click_and_drag());
-    if drag.drag_started() {
+    if drag.drag_started_by(egui::PointerButton::Primary) {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }
     if drag.double_clicked() {
-        let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+        crate::window::toggle_maximized(ui.ctx());
     }
 
     // brand
     if let Some(mark) = app.textures.bundled("brand/mark.png") {
-        let r = Rect::from_min_size(Pos2::new(rect.left() + 18.0, rect.center().y - 15.0), Vec2::splat(30.0));
+        let r = Rect::from_min_size(Pos2::new(rect.left() + 23.0, rect.center().y - 15.0), Vec2::splat(30.0));
         egui::Image::new((mark.id(), r.size())).paint_at(ui, r);
     }
     let g = widgets::galley_spaced(ui, "RUS", semibold(14.0), TEXT_1, f32::INFINITY, 2.2);
@@ -127,7 +126,10 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
         (Page::Library, "LIBRARY", Icon::Library),
         (Page::Browse, "BROWSE", Icon::Compass),
     ];
-    let mut x = rect.left() + 230.0;
+    // narrower windows pull the nav in so the search keeps its room
+    let compact = rect.width() < 1240.0;
+    let nav_gap = if compact { 22.0 } else { 34.0 };
+    let mut x = rect.left() + if compact { DOCK_W + 112.0 } else { 230.0 };
     for (page, label, icon) in items {
         let active = match (app.page, page) {
             (Page::Instance(_), Page::Library) => true,
@@ -160,43 +162,64 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
             app.go(page);
         }
         response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        x += w + 34.0;
+        x += w + nav_gap;
     }
+    let nav_end = x - nav_gap;
 
-    // right side, laid out from the right edge
-    let mut right = rect.right() - 12.0;
-    let close = Rect::from_center_size(Pos2::new(right - 18.0, rect.center().y), Vec2::new(36.0, 36.0));
-    let r = ui.interact(close, Id::new("win-close"), Sense::click());
-    let hovered = r.hovered();
-    if hovered {
-        painter.rect_filled(close, radius(R_SM), alpha(DANGER, 0.85));
-    }
-    icons::paint(
-        &painter,
-        Rect::from_center_size(close.center(), Vec2::splat(14.0)),
-        Icon::Close,
-        if hovered { Color32::WHITE } else { TEXT_3 },
-    );
-    if r.clicked() {
-        if app.running_any() {
-            app.open_modal(Modal::QuitWhileRunning);
+    // right side, laid out from the right edge on one grid: window buttons,
+    // a divider, the profile chip, then settings, bell and search
+    let cy = rect.center().y;
+    let mut right = rect.right() - TOP_PAD;
+    for (id, icon, tip) in [
+        ("win-close", Icon::Close, "Close"),
+        ("win-max", if crate::window::is_maximized(ui.ctx()) { Icon::Restore } else { Icon::Maximize }, ""),
+        ("win-min", Icon::Minimize, "Minimize"),
+    ] {
+        let cell = Rect::from_min_max(
+            Pos2::new(right - WIN_BTN.x, cy - WIN_BTN.y / 2.0),
+            Pos2::new(right, cy + WIN_BTN.y / 2.0),
+        );
+        let r = ui.interact(cell, Id::new(id), Sense::click());
+        if id == "win-close" {
+            let hover = ui.ctx().animate_bool_with_time(r.id.with("h"), r.hovered(), D_FAST);
+            painter.rect_filled(cell, radius(R_SM + 2), alpha(DANGER, 0.85 * hover));
+            icons::paint(
+                &painter,
+                Rect::from_center_size(cell.center(), Vec2::splat(14.0)),
+                icon,
+                mix(TEXT_3, Color32::WHITE, hover),
+            );
         } else {
-            app.save_now();
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            let tip = if id == "win-max" {
+                if crate::window::is_maximized(ui.ctx()) {
+                    "Restore"
+                } else {
+                    "Maximize"
+                }
+            } else {
+                tip
+            };
+            widgets::icon_button_at(ui, cell, r.clone(), icon, tip, false);
         }
+        if r.clicked() {
+            match id {
+                "win-close" => {
+                    if app.running_any() {
+                        app.open_modal(Modal::QuitWhileRunning);
+                    } else {
+                        app.save_now();
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                }
+                "win-max" => crate::window::toggle_maximized(ui.ctx()),
+                _ => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true)),
+            }
+        }
+        right = cell.left() - WIN_GAP;
     }
-    right -= 40.0;
-    let min = Rect::from_center_size(Pos2::new(right - 18.0, rect.center().y), Vec2::new(36.0, 36.0));
-    let r = ui.interact(min, Id::new("win-min"), Sense::click());
-    widgets::icon_button_at(ui, min, r.clone(), Icon::Minimize, "", false);
-    if r.clicked() {
-        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-    }
-    right -= 50.0;
-    painter.line_segment(
-        [Pos2::new(right + 6.0, rect.top() + 16.0), Pos2::new(right + 6.0, rect.bottom() - 16.0)],
-        line(LINE_2),
-    );
+    right -= TOP_GAP - WIN_GAP;
+    painter.line_segment([Pos2::new(right, cy - 12.0), Pos2::new(right, cy + 12.0)], line(LINE_2));
+    right -= TOP_GAP;
 
     // profile chip: the active account
     let account = crate::accounts::active(app);
@@ -204,8 +227,8 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     let (sub, ready) = account_line(app, &account);
     let sub_w = widgets::text_width(ui, &sub, regular(11.5));
     let name_w = widgets::text_width(ui, &name, semibold(13.5));
-    let chip_w = 36.0 + 10.0 + sub_w.max(name_w) + 28.0;
-    let chip = Rect::from_min_size(Pos2::new(right - chip_w - 6.0, rect.center().y - 20.0), Vec2::new(chip_w, 40.0));
+    let chip_w = 4.0 + 32.0 + 10.0 + sub_w.max(name_w).min(150.0) + 30.0;
+    let chip = Rect::from_min_size(Pos2::new(right - chip_w, cy - 20.0), Vec2::new(chip_w, 40.0));
     let r = ui.interact(chip, Id::new("profile-chip"), Sense::click());
     let hover =
         ui.ctx().animate_bool_with_time(r.id.with("h"), r.hovered() || app.popover == Some(Popover::Profile), D_FAST);
@@ -214,10 +237,10 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     crate::ui::paint_face(app, ui, face);
     painter.circle_filled(face.right_bottom() - Vec2::splat(2.0), 4.0, ready);
     painter.circle_stroke(face.right_bottom() - Vec2::splat(2.0), 4.0, Stroke::new(2.0_f32, BG_0));
-    let g = widgets::galley(ui, &name, semibold(13.5), TEXT_1, f32::INFINITY);
-    painter.galley(Pos2::new(face.right() + 10.0, chip.top() + 4.0), g, TEXT_1);
-    let g = widgets::galley(ui, &sub, regular(11.5), TEXT_3, f32::INFINITY);
-    painter.galley(Pos2::new(face.right() + 10.0, chip.top() + 22.0), g, TEXT_3);
+    let g = widgets::galley_line(ui, &name, semibold(13.5), TEXT_1, 150.0);
+    painter.galley(Pos2::new(face.right() + 10.0, cy - 1.0 - g.size().y), g, TEXT_1);
+    let g = widgets::galley_line(ui, &sub, regular(11.5), TEXT_3, 150.0);
+    painter.galley(Pos2::new(face.right() + 10.0, cy + 1.0), g, TEXT_3);
     icons::paint(
         &painter,
         Rect::from_center_size(Pos2::new(chip.right() - 14.0, chip.center().y), Vec2::splat(14.0)),
@@ -227,18 +250,18 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     if r.clicked() {
         app.popover = if app.popover == Some(Popover::Profile) { None } else { Some(Popover::Profile) };
     }
-    right = chip.left() - 10.0;
+    right = chip.left() - TOP_GAP;
 
     // settings and bell
-    let gear = Rect::from_center_size(Pos2::new(right - 18.0, rect.center().y), Vec2::splat(36.0));
+    let gear = Rect::from_min_size(Pos2::new(right - ICON_BTN, cy - ICON_BTN / 2.0), Vec2::splat(ICON_BTN));
     let r = ui.interact(gear, Id::new("top-gear"), Sense::click());
     let active = matches!(app.page, Page::Settings(_));
     let r = widgets::icon_button_at(ui, gear, r, Icon::Gear, "Settings", active);
     if r.clicked() {
         app.go(Page::Settings(SettingsSection::Accounts));
     }
-    right -= 42.0;
-    let bell = Rect::from_center_size(Pos2::new(right - 18.0, rect.center().y), Vec2::splat(36.0));
+    right = gear.left() - ICON_GAP;
+    let bell = Rect::from_min_size(Pos2::new(right - ICON_BTN, cy - ICON_BTN / 2.0), Vec2::splat(ICON_BTN));
     let r = ui.interact(bell, Id::new("top-bell"), Sense::click());
     let r =
         widgets::icon_button_at(ui, bell, r, Icon::Bell, "Notifications", app.popover == Some(Popover::Notifications));
@@ -250,11 +273,20 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
         app.popover = if app.popover == Some(Popover::Notifications) { None } else { Some(Popover::Notifications) };
         app.unread = false;
     }
-    right -= 54.0;
+    right = bell.left() - TOP_GAP;
 
-    // search: opens the command palette
-    let search_w = (right - (x + 20.0)).clamp(180.0, 300.0);
-    let search = Rect::from_min_size(Pos2::new(right - search_w, rect.center().y - 18.0), Vec2::new(search_w, 36.0));
+    // search: opens the command palette; an icon when the bar is too narrow
+    let room = right - (nav_end + TOP_GAP);
+    if room < SEARCH_MIN_W {
+        let cell = Rect::from_min_size(Pos2::new(right - ICON_BTN, cy - ICON_BTN / 2.0), Vec2::splat(ICON_BTN));
+        let r = ui.interact(cell, Id::new("top-search"), Sense::click());
+        if widgets::icon_button_at(ui, cell, r, Icon::Search, "Search (Ctrl K)", app.palette.is_some()).clicked() {
+            app.palette = Some(crate::ui::palette::Palette::new(app.now()));
+        }
+        return;
+    }
+    let search_w = room.min(SEARCH_MAX_W);
+    let search = Rect::from_min_size(Pos2::new(right - search_w, cy - ICON_BTN / 2.0), Vec2::new(search_w, ICON_BTN));
     let r = ui.interact(search, Id::new("top-search"), Sense::click());
     let hover = ui.ctx().animate_bool_with_time(r.id.with("h"), r.hovered(), D_FAST);
     painter.rect_filled(search, radius(R_SM + 2), BG_2);
@@ -520,21 +552,26 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
         _ => LINE_2,
     };
     painter.line_segment([rect.left_top(), rect.right_top()], Stroke::new(1.0_f32, hair));
+    // the bar sits on the page grid: its edges line up with the page content
+    let pad = PAGE_PAD;
+    let button_w = if rect.width() < 1100.0 { 204.0 } else { 232.0 };
+    let button = Rect::from_min_size(
+        Pos2::new(rect.right() - pad - button_w, rect.center().y - 29.0),
+        Vec2::new(button_w, 58.0),
+    );
 
     let Some(id) = selected else {
         let g = widgets::galley(ui, "No instance yet", title(), TEXT_1, f32::INFINITY);
-        painter.galley(Pos2::new(rect.left() + 28.0, rect.center().y - 18.0), g, TEXT_1);
+        painter.galley(Pos2::new(rect.left() + pad, rect.center().y - 18.0), g, TEXT_1);
         let g = widgets::galley(ui, "Create one to start playing.", small(), TEXT_3, f32::INFINITY);
-        painter.galley(Pos2::new(rect.left() + 28.0, rect.center().y + 2.0), g, TEXT_3);
-        let button =
-            Rect::from_min_size(Pos2::new(rect.right() - 252.0, rect.center().y - 29.0), Vec2::new(232.0, 58.0));
+        painter.galley(Pos2::new(rect.left() + pad, rect.center().y + 2.0), g, TEXT_3);
         play_button(app, ui, button, None, "bar");
         return;
     };
     let Some(instance) = app.state.instance(id).cloned() else { return };
 
     // selected instance + switcher
-    let thumb = Rect::from_min_size(Pos2::new(rect.left() + 28.0, rect.center().y - 24.0), Vec2::new(76.0, 48.0));
+    let thumb = Rect::from_min_size(Pos2::new(rect.left() + pad, rect.center().y - 24.0), Vec2::new(76.0, 48.0));
     crate::ui::paint_instance_thumb(app, ui, thumb, &instance, R_SM + 2);
     painter.rect_stroke(thumb, radius(R_SM + 2), line(LINE_2), StrokeKind::Inside);
     let tx = thumb.right() + 14.0;
@@ -574,9 +611,8 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
 
     // status in the middle
-    let mx = switcher.right() + 40.0;
-    let button = Rect::from_min_size(Pos2::new(rect.right() - 252.0, rect.center().y - 29.0), Vec2::new(232.0, 58.0));
-    let middle_right = button.left() - 110.0;
+    let mx = switcher.right() + 32.0;
+    let middle_right = button.left() - 112.0;
     match app.session(id) {
         Some(Session::Preparing { job, .. }) => {
             let stage = job.progress.stage();
@@ -662,7 +698,7 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
                 (WARNING, "Downloads on first play")
             };
             painter.circle_filled(Pos2::new(mx + 5.0, rect.center().y), 4.5, dot);
-            let g = widgets::galley(ui, label, body_m(), TEXT_1, f32::INFINITY);
+            let g = widgets::galley_line(ui, label, body_m(), TEXT_1, (middle_right - mx - 18.0).max(40.0));
             let gs = g.size();
             painter.galley(Pos2::new(mx + 18.0, rect.center().y - gs.y / 2.0), g, TEXT_1);
             let mut x = mx + 18.0 + gs.x + 26.0;
@@ -679,7 +715,9 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
                 (Icon::Clock, widgets::ago(instance.last_played)),
             ];
             for (icon, text) in items {
-                if x > middle_right - 60.0 {
+                let g = widgets::galley(ui, &text, small(), TEXT_3, f32::INFINITY);
+                let gs = g.size();
+                if x + 20.0 + gs.x > middle_right {
                     break;
                 }
                 icons::paint(
@@ -688,8 +726,6 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
                     icon,
                     TEXT_3,
                 );
-                let g = widgets::galley(ui, &text, small(), TEXT_3, f32::INFINITY);
-                let gs = g.size();
                 painter.galley(Pos2::new(x + 20.0, rect.center().y - gs.y / 2.0), g, TEXT_3);
                 x += 20.0 + gs.x + 22.0;
             }
@@ -697,20 +733,27 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     }
 
     // folder + settings + play
-    let folder = Rect::from_center_size(Pos2::new(button.left() - 82.0, rect.center().y), Vec2::splat(36.0));
+    let folder = Rect::from_center_size(
+        Pos2::new(button.left() - 24.0 - ICON_BTN - ICON_GAP - ICON_BTN / 2.0, rect.center().y),
+        Vec2::splat(ICON_BTN),
+    );
     let r = ui.interact(folder, Id::new("bar-folder"), Sense::click());
     if widgets::icon_button_at(ui, folder, r, Icon::Folder, "Open the instance folder", false).clicked() {
         let path = instance.path(&app.root);
         let _ = std::fs::create_dir_all(&path);
         let _ = rus_core::paths::open(&path.to_string_lossy());
     }
-    let sliders = Rect::from_center_size(Pos2::new(button.left() - 38.0, rect.center().y), Vec2::splat(36.0));
+    let sliders = Rect::from_center_size(
+        Pos2::new(button.left() - 24.0 - ICON_BTN / 2.0, rect.center().y),
+        Vec2::splat(ICON_BTN),
+    );
     let r = ui.interact(sliders, Id::new("bar-edit"), Sense::click());
     if widgets::icon_button_at(ui, sliders, r, Icon::Sliders, "Instance settings", false).clicked() {
         app.open_modal(Modal::edit(app, id));
     }
     if matches!(app.session(id), Some(Session::Preparing { .. })) {
-        let cancel = Rect::from_center_size(Pos2::new(button.left() - 124.0, rect.center().y), Vec2::new(70.0, 30.0));
+        let cancel =
+            Rect::from_center_size(Pos2::new(folder.left() - 8.0 - 35.0, rect.center().y), Vec2::new(70.0, 30.0));
         if Button::ghost("Cancel").size(Size::Sm).show_at(ui, cancel, Id::new("bar-cancel")).clicked() {
             services::stop(app, id);
         }

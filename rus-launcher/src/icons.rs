@@ -53,6 +53,7 @@ pub enum Icon {
     Filter,
     Minimize,
     Maximize,
+    Restore,
     Sort,
     Heart,
     Layers,
@@ -345,6 +346,10 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         }
         Icon::Minimize => polyline(painter, &g, &[(5.0, 10.0), (15.0, 10.0)], st),
         Icon::Maximize => rrect(painter, &g, 5.0, 5.0, 15.0, 15.0, 1.2, st),
+        Icon::Restore => {
+            rrect(painter, &g, 4.5, 7.5, 12.5, 15.5, 1.2, st);
+            polyline(painter, &g, &[(7.5, 7.5), (7.5, 4.5), (15.5, 4.5), (15.5, 12.5), (12.5, 12.5)], st);
+        }
         Icon::Sort => {
             polyline(painter, &g, &[(6.0, 15.5), (6.0, 4.5)], st);
             polyline(painter, &g, &[(3.4, 7.2), (6.0, 4.4), (8.6, 7.2)], st);

@@ -171,7 +171,7 @@ pub fn show(app: &mut App, ctx: &Context) {
         ui.painter().rect_filled(rect, 0.0, alpha(SCRIM, t));
         response
     });
-    let (width, title) = match &modal {
+    let (width, title): (f32, &str) = match &modal {
         Modal::NewInstance(_) => (1080.0, "New instance"),
         Modal::AddAccount(s) if s.again.is_some() => (560.0, "Sign in to Ely.by again"),
         Modal::AddAccount(_) => (560.0, "Add account"),
@@ -184,7 +184,9 @@ pub fn show(app: &mut App, ctx: &Context) {
         Modal::Crash { .. } => (720.0, "The game stopped"),
         Modal::QuitWhileRunning => (480.0, "Quit while playing?"),
     };
-    let max_h = screen.height() - 80.0;
+    // never wider or taller than the window allows (1024x640 included)
+    let width = width.min(screen.width() - 48.0);
+    let max_h = screen.height() - 48.0;
     let mut act = Act::None;
     let window = egui::Area::new(Id::new("modal-window"))
         .order(Order::Foreground)
@@ -718,7 +720,7 @@ fn version_pick(app: &mut App, ui: &mut Ui, s: &mut NewState, releases: &[String
             ui.label(egui::RichText::new("Green dot: already in your library").font(caption()).color(TEXT_3));
         });
     });
-    let cols = 5;
+    let cols = if ui.available_width() < 600.0 { 4 } else { 5 };
     let gap = 10.0;
     let cw = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
     let ch = 72.0;

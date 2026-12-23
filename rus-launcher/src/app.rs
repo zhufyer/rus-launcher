@@ -211,6 +211,7 @@ pub struct App {
     pub splash: bool,
     pub screenshot: Option<crate::shots::ShotPlan>,
     pub frame: u64,
+    pub window: crate::window::Window,
 }
 
 impl App {
@@ -233,6 +234,7 @@ impl App {
         let waker: Waker = std::sync::Arc::new(move || waker_ctx.request_repaint());
         let screenshot = crate::shots::ShotPlan::from_env();
         let splash = screenshot.is_none() && std::env::var_os("RUS_NO_SPLASH").is_none();
+        let window = crate::window::Window::new(&data_dir, screenshot.is_some());
         let mut app = Self {
             textures: Textures::new(cache.clone()),
             modrinth: Modrinth::new(cache.clone()),
@@ -265,6 +267,7 @@ impl App {
             splash,
             screenshot,
             frame: 0,
+            window,
         };
         app.settings_ui.nickname = app.state.settings.skin.nickname.clone();
         app.settings_ui.local_path = app.state.settings.skin.local_path.clone();
@@ -452,11 +455,13 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.window.flush();
         self.save_now();
     }
 
-    fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
         self.frame += 1;
+        self.window.update(ctx, frame);
         self.textures.pump(ctx);
         crate::services::poll(self);
         self.keyboard(ctx);
@@ -467,6 +472,7 @@ impl eframe::App for App {
         crate::ui::modals::show(self, ctx);
         crate::ui::palette::show(self, ctx);
         crate::ui::toasts::show(self, ctx);
+        crate::window::resize_edges(ctx);
         self.autosave();
         if self.textures.loading() {
             ctx.request_repaint_after(Duration::from_millis(50));

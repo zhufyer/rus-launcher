@@ -75,7 +75,10 @@ fn hero(app: &mut App, ui: &mut Ui, inst: &Instance) {
         cx += s.x + 8.0;
     }
     y += 36.0;
-    let g = widgets::galley_line(ui, &inst.name, semibold(56.0), TEXT_1, width * 0.55);
+    // stat tiles on the right; the name keeps clear of them
+    let tw = if width < 1100.0 { 140.0 } else { 164.0 };
+    let tiles_left = rect.right() - PAGE_PAD - 3.0 * (tw + 10.0) + 10.0;
+    let g = widgets::galley_line(ui, &inst.name, semibold(56.0), TEXT_1, (tiles_left - x - 24.0).max(200.0));
     ui.painter().galley(Pos2::new(x - 2.0, y), g, TEXT_1);
     y += 84.0;
     // buttons
@@ -120,8 +123,7 @@ fn hero(app: &mut App, ui: &mut Ui, inst: &Instance) {
         ("Last played", widgets::ago(inst.last_played)),
         ("On disk", disk.map(widgets::bytes_label).unwrap_or_else(|| "…".into())),
     ];
-    let tw = 164.0;
-    let mut tx = rect.right() - PAGE_PAD - tiles.len() as f32 * (tw + 10.0) + 10.0;
+    let mut tx = tiles_left;
     for (label, value) in tiles {
         let t = Rect::from_min_size(Pos2::new(tx, rect.top() + 88.0), Vec2::new(tw, 72.0));
         ui.painter().rect_filled(t, radius(R_LG), GLASS);
@@ -145,9 +147,17 @@ fn hero(app: &mut App, ui: &mut Ui, inst: &Instance) {
         (Icon::Gauge, format!("{} GB", (memory as f32 / 1024.0 * 10.0).round() / 10.0)),
         (Icon::Folder, path.display().to_string()),
     ];
+    // facts line right of the buttons; the path gives way first when narrow
     let mut fx = rect.right() - PAGE_PAD;
-    for (icon, text) in facts.iter().rev() {
-        let g = widgets::galley_line(ui, text, small(), TEXT_3, 300.0);
+    let room = fx - (pin.right() + 24.0);
+    let short: f32 = facts[..2].iter().map(|(_, t)| widgets::text_width(ui, t, small()) + 34.0).sum();
+    let path_w = (room - short - 34.0).min(300.0);
+    for (i, (icon, text)) in facts.iter().enumerate().rev() {
+        let max_w = if i == 2 { path_w } else { f32::INFINITY };
+        if max_w < 80.0 {
+            continue;
+        }
+        let g = widgets::galley_line(ui, text, small(), TEXT_3, max_w);
         fx -= g.size().x;
         ui.painter().galley(Pos2::new(fx, play.center().y - g.size().y / 2.0), g, TEXT_3);
         icons::paint(

@@ -65,6 +65,11 @@ struct Setup {
     wordmark: TextureHandle,
     shot: Option<(String, f64, bool)>,
     started: f64,
+    /// Keeps the frameless window borderless on Windows (the black strip /
+    /// click offset fix, see `rus_core::window_frame`).
+    #[cfg(windows)]
+    frame: Option<rus_core::window_frame::Frame>,
+    repaint_until: f64,
 }
 
 pub fn run(uninstall: bool) -> eframe::Result {
@@ -73,7 +78,11 @@ pub fn run(uninstall: bool) -> eframe::Result {
         .with_title(if uninstall { "Uninstall Rus Launcher" } else { "Rus Launcher Setup" })
         .with_app_id("rus-launcher-setup")
         .with_inner_size(SIZE)
+        .with_min_inner_size(SIZE)
+        .with_max_inner_size(SIZE)
         .with_resizable(false)
+        .with_maximize_button(false)
+        .with_fullscreen(false)
         .with_decorations(false)
         .with_transparent(false);
     let options = eframe::NativeOptions { viewport, centered: shot.is_none(), ..Default::default() };
@@ -134,6 +143,9 @@ impl Setup {
             wordmark: texture(&cc.egui_ctx, "wordmark", WORDMARK),
             shot: shot.map(|p| (p, 2.5, false)),
             started: 0.0,
+            #[cfg(windows)]
+            frame: None,
+            repaint_until: 0.0,
         };
         if setup.shot.is_some() {
             match std::env::var("RUS_SHOT_PAGE").unwrap_or_default().as_str() {
@@ -340,12 +352,47 @@ fn fade(painter: &egui::Painter, rect: Rect, top: Color32, bottom: Color32) {
 
 /* ------------------------------------------------------------------ frame */
 
+impl Setup {
+    fn keep_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        let now = ctx.input(|i| i.time);
+        #[cfg(windows)]
+        {
+            if self.frame.is_none() {
+                use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                if let Ok(handle) = frame.window_handle() {
+                    if let RawWindowHandle::Win32(h) = handle.as_raw() {
+                        self.frame = Some(rus_core::window_frame::Frame::new(h.hwnd.get()));
+                    }
+                }
+            }
+            if self.frame.is_some_and(|f| f.maintain()) {
+                self.repaint_until = now + 0.3;
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = frame;
+        // Setup is a fixed-size window: never maximized or full screen
+        let (maximized, fullscreen) =
+            ctx.input(|i| (i.viewport().maximized.unwrap_or(false), i.viewport().fullscreen.unwrap_or(false)));
+        if fullscreen {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        }
+        if maximized {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+        }
+        if now < self.repaint_until {
+            ctx.request_repaint();
+        }
+    }
+}
+
 impl eframe::App for Setup {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.024, 0.027, 0.035, 1.0]
     }
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.keep_frame(ctx, frame);
         self.poll();
         if self.started == 0.0 {
             self.started = ctx.input(|i| i.time);
@@ -448,7 +495,9 @@ impl Setup {
 
     fn title_bar(&self, ui: &mut egui::Ui, ctx: &egui::Context, content: Rect) {
         let bar = Rect::from_min_size(content.min, Vec2::new(content.width(), 44.0));
-        let drag = ui.interact(bar, Id::new("drag"), Sense::click_and_drag());
+        // the whole top strip, poster side included, moves the window
+        let strip = Rect::from_min_max(Pos2::new(content.left() - SIDE, content.top()), bar.max);
+        let drag = ui.interact(strip, Id::new("drag"), Sense::click_and_drag());
         if drag.drag_started() {
             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
