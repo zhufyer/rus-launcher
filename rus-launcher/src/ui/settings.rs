@@ -663,20 +663,30 @@ fn launcher(app: &mut App, ui: &mut Ui) {
             }
         });
         let _ = color;
-        row(ui, "Check for updates on start", "Asks GitHub once, in the background.", |ui| {
-            let mut on = app.state.settings.check_updates;
-            if widgets::switch(ui, &mut on, Id::new("check-updates")).clicked() {
-                app.state.settings.check_updates = on;
-                app.save_soon();
-            }
-        });
-        row(ui, "Show startup logo", "The Zhufyer Play logo for a moment while the launcher loads.", |ui| {
-            let mut on = app.state.settings.show_startup_logo;
-            if widgets::switch(ui, &mut on, Id::new("startup-logo")).clicked() {
-                app.state.settings.show_startup_logo = on;
-                app.save_soon();
-            }
-        });
+        row(
+            ui,
+            "Check for updates on start",
+            "The startup window asks GitHub before the launcher opens and installs a new version.",
+            |ui| {
+                let mut on = app.state.settings.check_updates;
+                if widgets::switch(ui, &mut on, Id::new("check-updates")).clicked() {
+                    app.state.settings.check_updates = on;
+                    app.save_soon();
+                }
+            },
+        );
+        row(
+            ui,
+            "Show startup window",
+            "A small Zhufyer Play window that checks for updates, then opens the launcher.",
+            |ui| {
+                let mut on = app.state.settings.show_startup_logo;
+                if widgets::switch(ui, &mut on, Id::new("startup-logo")).clicked() {
+                    app.state.settings.show_startup_logo = on;
+                    app.save_soon();
+                }
+            },
+        );
         row(ui, "Language", "More languages are coming.", |ui| {
             widgets::chip(ui, "English", None);
         });

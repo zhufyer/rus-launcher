@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 pub const DEFAULT_SIZE: Vec2 = Vec2::new(1280.0, 800.0);
 /// The smallest the window may get; every page is laid out to work here.
 pub const MIN_SIZE: Vec2 = Vec2::new(1024.0, 640.0);
+/// The startup window: a small fixed popup, never resizable, never full screen.
+pub const BOOT_SIZE: Vec2 = Vec2::new(520.0, 320.0);
 /// Room left around a fitted window so it never looks full screen.
 const SCREEN_MARGIN: f32 = 48.0;
 /// The grab zone of the window's edges and corners.
@@ -87,10 +89,34 @@ pub fn viewport(data_dir: &Path, shot_size: Option<Vec2>) -> (egui::ViewportBuil
         }
         None => true,
     };
-    if saved.maximized {
-        builder = builder.with_maximized(true);
-    }
+    // the launcher always opens as a normal window, even if it was maximized
+    // when it was closed
     (builder, centered)
+}
+
+/// The viewport for the startup window (see `crate::boot`). It grows into the
+/// launcher's window with [`Window::open_main`].
+pub fn boot_viewport() -> egui::ViewportBuilder {
+    egui::ViewportBuilder::default()
+        .with_inner_size(BOOT_SIZE)
+        .with_min_inner_size(BOOT_SIZE)
+        .with_decorations(false)
+        .with_resizable(false)
+        .with_maximize_button(false)
+        .with_minimize_button(true)
+        .with_fullscreen(false)
+        .with_maximized(false)
+}
+
+/// Where a window of outer `size` goes so its centre stays at `center`, kept
+/// inside `work` when the usable screen area is known.
+pub fn centered_on(center: Pos2, size: Vec2, work: Option<Rect>) -> Pos2 {
+    let mut pos = center - size / 2.0;
+    if let Some(work) = work {
+        pos.x = pos.x.min(work.right() - size.x).max(work.left());
+        pos.y = pos.y.min(work.bottom() - size.y).max(work.top());
+    }
+    pos
 }
 
 /// Per-window bookkeeping, owned by the app.
@@ -98,6 +124,8 @@ pub struct Window {
     data_dir: PathBuf,
     shot: bool,
     fitted: bool,
+    /// The startup window is up: the launcher's size is neither fitted nor remembered.
+    booting: bool,
     saved: Geometry,
     pending: Option<(Geometry, f64)>,
     repaint_until: f64,
@@ -106,11 +134,12 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn new(data_dir: &Path, shot: bool) -> Self {
+    pub fn new(data_dir: &Path, shot: bool, booting: bool) -> Self {
         Self {
             data_dir: data_dir.to_path_buf(),
             shot,
             fitted: shot,
+            booting,
             saved: Geometry::load(data_dir),
             pending: None,
             repaint_until: 0.0,
@@ -146,15 +175,65 @@ impl Window {
         if info.fullscreen == Some(true) {
             ctx.send_viewport_cmd(ViewportCommand::Fullscreen(false));
         }
-        if !self.fitted {
-            self.fit(ctx, &info);
+        if self.booting {
+            if info.maximized == Some(true) {
+                ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
+            }
+        } else {
+            if !self.fitted {
+                self.fit(ctx, &info);
+            }
+            self.remember(ctx, &info, now);
         }
-        self.remember(ctx, &info, now);
         if now < self.repaint_until {
             // some drivers keep showing the old frame stretched over a changed
             // window until a new one is drawn
             ctx.request_repaint();
         }
+    }
+
+    /// The usable area of the screen the window is on, in points (Windows
+    /// knows it exactly; elsewhere the monitor's size is all there is).
+    fn work_area(&self, info: &egui::ViewportInfo) -> Option<Rect> {
+        #[cfg(windows)]
+        {
+            let ppp = info.native_pixels_per_point.unwrap_or(1.0).max(0.25);
+            self.frame.and_then(|f| f.work_area()).map(|(l, t, r, b)| {
+                Rect::from_min_max(Pos2::new(l as f32, t as f32) / ppp, Pos2::new(r as f32, b as f32) / ppp)
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = info;
+            None
+        }
+    }
+
+    /// The startup window is done: it grows, around its own centre, into the
+    /// launcher's window at the remembered size (fitted to the screen, never
+    /// maximized, never full screen) and becomes resizable.
+    pub fn open_main(&mut self, ctx: &Context) {
+        self.booting = false;
+        self.fitted = true;
+        let info = ctx.input(|i| i.viewport().clone());
+        let work = self.work_area(&info);
+        let screen = work.map(|w| w.size()).or(info.monitor_size);
+        let want = Vec2::from(self.saved.size).max(MIN_SIZE);
+        let size = match screen {
+            Some(screen) => fit_size(want, screen),
+            None => want,
+        };
+        ctx.send_viewport_cmd(ViewportCommand::Resizable(true));
+        ctx.send_viewport_cmd(ViewportCommand::EnableButtons { close: true, minimized: true, maximize: true });
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(MIN_SIZE.min(size)));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(size));
+        if let Some(outer) = info.outer_rect {
+            let frame = info.inner_rect.map(|i| outer.size() - i.size()).unwrap_or(Vec2::ZERO);
+            let pos = centered_on(outer.center(), size + frame, work);
+            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos));
+        }
+        self.repaint_until = ctx.input(|i| i.time) + 0.5;
+        ctx.request_repaint();
     }
 
     /// First frame: make sure the window fits the screen it opened on and is
@@ -317,6 +396,18 @@ mod tests {
         for (z, _, _) in &zones {
             assert!(screen.contains_rect(*z));
         }
+    }
+
+    #[test]
+    fn the_launcher_grows_around_the_startup_window() {
+        let work = Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1536.0, 816.0));
+        // centred on the popup's centre
+        assert_eq!(centered_on(Pos2::new(768.0, 408.0), Vec2::new(1280.0, 768.0), Some(work)), Pos2::new(128.0, 24.0));
+        // a popup near an edge: the launcher is pulled back onto the screen
+        assert_eq!(centered_on(Pos2::new(100.0, 100.0), Vec2::new(1280.0, 768.0), Some(work)), Pos2::new(0.0, 0.0));
+        assert_eq!(centered_on(Pos2::new(1500.0, 800.0), Vec2::new(1280.0, 768.0), Some(work)), Pos2::new(256.0, 48.0));
+        // the startup window is a small popup, not a full window
+        const { assert!(BOOT_SIZE.x < MIN_SIZE.x && BOOT_SIZE.y < MIN_SIZE.y) };
     }
 
     #[test]

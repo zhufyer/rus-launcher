@@ -1,6 +1,6 @@
 //! The frame around every page: top bar (brand, nav, search, bell, settings,
 //! profile, window controls), the dock of pinned instances, the persistent
-//! play bar, the popovers they open, and the boot splash.
+//! play bar and the popovers they open.
 
 use egui::{Align2, Color32, Context, Id, Order, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 use rus_core::instance::Loader;
@@ -10,7 +10,7 @@ use crate::icons::{self, Icon};
 use crate::services::{self, Session};
 use crate::theme::*;
 use crate::ui::modals::Modal;
-use crate::ui::{STUDIO, STUDIO_INK, STUDIO_LOGOTYPE_LG, STUDIO_MARK_SM, STUDIO_VENOM};
+use crate::ui::{STUDIO, STUDIO_MARK_SM};
 use crate::widgets::{self, Button, Size};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,135 +21,6 @@ pub enum Popover {
     LibrarySort,
     BrowseSort,
     BrowseTarget,
-}
-
-/// The startup logo: the Zhufyer Play logotype on the brand kit's ink, over the
-/// launcher, which is already drawn (and loading) underneath it.
-#[derive(Clone, Default)]
-pub struct Splash {
-    /// The logotype, decoded before the first frame so it never pops in late.
-    logo: Option<egui::TextureHandle>,
-    /// `ctx` time of its first frame (the window may take a moment to appear).
-    start: Option<f64>,
-    /// When a click or key asked to skip it.
-    skip: Option<f64>,
-    revealed: bool,
-}
-
-/// Seconds from the first frame: logo fades in, holds, fades out, then the ink
-/// lifts and the launcher shows through. About 1.8 s in all; a click or key
-/// cuts it to about a third of a second.
-const LOGO_IN: f32 = 0.45;
-const LOGO_OUT_AT: f32 = 1.1;
-const LOGO_OUT: f32 = 0.3;
-const REVEAL_AT: f32 = 1.42;
-const REVEAL: f32 = 0.38;
-const SKIP: f32 = 0.22;
-
-impl Splash {
-    pub fn new(ctx: &Context) -> Self {
-        let logo = crate::textures::Textures::bundled_bytes(STUDIO_LOGOTYPE_LG)
-            .and_then(|bytes| image::load_from_memory(bytes).ok())
-            .map(|image| {
-                let image = image.to_rgba8();
-                let size = [image.width() as usize, image.height() as usize];
-                let color = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-                ctx.load_texture("startup-logo", color, egui::TextureOptions::LINEAR)
-            });
-        Self { logo, ..Self::default() }
-    }
-
-    /// (logo opacity, logo scale, ink opacity) at `t`, skipped at `skip` if asked.
-    fn at(t: f32, skip: Option<f32>) -> (f32, f32, f32) {
-        let fade_in = ease_out(t / LOGO_IN);
-        let mut logo = fade_in * (1.0 - ease_in_out((t - LOGO_OUT_AT) / LOGO_OUT));
-        let mut ink = 1.0 - ease_in_out((t - REVEAL_AT) / REVEAL);
-        if let Some(s) = skip {
-            let k = t - s;
-            logo = logo.min(1.0 - (k / SKIP).clamp(0.0, 1.0));
-            ink = ink.min(1.0 - ease_in_out((k - SKIP * 0.4) / SKIP));
-        }
-        (logo.clamp(0.0, 1.0), 0.96 + 0.04 * fade_in, ink.clamp(0.0, 1.0))
-    }
-}
-
-fn ease_in_out(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-/// Draws the startup logo over the launcher; returns false once it is done.
-pub fn splash(app: &mut App, ctx: &Context) -> bool {
-    let Some(mut state) = app.splash.take() else { return false };
-    let now = ctx.input(|i| i.time);
-    let start = *state.start.get_or_insert(now);
-    // screenshot mode holds the logo at full strength
-    let held = app.screenshot.as_ref().is_some_and(|plan| plan.page == "splash");
-    let t = if held { 0.9 } else { (now - start) as f32 };
-    let skip_asked = ctx.input(|i| {
-        i.pointer.any_pressed() || i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
-    });
-    if skip_asked && state.skip.is_none() && !held {
-        state.skip = Some(now);
-    }
-    let (logo_a, scale, ink) = Splash::at(t, state.skip.map(|s| (s - start) as f32));
-    if ink <= 0.0 {
-        return false;
-    }
-    if ink < 1.0 && !state.revealed {
-        // the page eases in as the ink lifts
-        state.revealed = true;
-        app.page_since = now;
-    }
-    let screen = ctx.screen_rect();
-    // input: an invisible cover above the launcher, so clicks and keys only skip
-    // the logo (it still lets the window be moved)
-    egui::Area::new(Id::new("startup-logo-input"))
-        .order(Order::Tooltip)
-        .fixed_pos(screen.min)
-        .fade_in(false)
-        .interactable(true)
-        .show(ctx, |ui| {
-            let response = ui.allocate_rect(screen, Sense::click_and_drag());
-            if response.drag_started_by(egui::PointerButton::Primary) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-            }
-        });
-    // picture: painted straight onto a top layer, so it is there from the very first frame
-    let painter = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("startup-logo")));
-    painter.rect_filled(screen, 0.0, alpha(STUDIO_INK, ink));
-    if logo_a > 0.0 {
-        let center = screen.center() - Vec2::new(0.0, 10.0);
-        if let Some(studio) = &state.logo {
-            let s = studio.size_vec2();
-            let w = (screen.width() * 0.4).clamp(300.0, 540.0) * scale;
-            let r = Rect::from_center_size(center, Vec2::new(w, w * s.y / s.x));
-            // a soft venom glow behind the Z
-            painter.add(
-                egui::epaint::Shadow { offset: [0, 0], blur: 90, spread: 0, color: alpha(STUDIO_VENOM, 0.16 * logo_a) }
-                    .as_shape(
-                        Rect::from_center_size(
-                            r.left_center() + Vec2::new(r.height() * 0.6, 0.0),
-                            Vec2::splat(r.height() * 0.7),
-                        ),
-                        radius(R_XL),
-                    ),
-            );
-            let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-            painter.image(studio.id(), r, uv, alpha(Color32::WHITE, logo_a));
-            // a thin venom line that fills while the launcher gets ready
-            let fill = if held { 0.62 } else { (t / LOGO_OUT_AT).clamp(0.0, 1.0) };
-            let bar = Rect::from_center_size(Pos2::new(center.x, r.bottom() + 40.0), Vec2::new(120.0, 2.0));
-            painter.rect_filled(bar, radius(1), alpha(Color32::WHITE, 0.08 * logo_a));
-            let done = Rect::from_min_size(bar.min, Vec2::new(bar.width() * ease_out(fill), bar.height()));
-            painter.rect_filled(done, radius(1), alpha(STUDIO_VENOM, logo_a));
-        } else {
-            painter.text(center, Align2::CENTER_CENTER, STUDIO, semibold(28.0), alpha(TEXT_1, logo_a));
-        }
-    }
-    app.splash = Some(state);
-    ctx.request_repaint();
-    true
 }
 
 pub fn frame(app: &mut App, ctx: &Context) {
@@ -206,15 +77,19 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
         crate::window::toggle_maximized(ui.ctx());
     }
 
-    // brand
-    if let Some(mark) = app.textures.bundled("brand/mark.png") {
-        let r = Rect::from_min_size(Pos2::new(rect.left() + 23.0, rect.center().y - 15.0), Vec2::splat(30.0));
-        egui::Image::new((mark.id(), r.size())).paint_at(ui, r);
+    // brand: the Rus Launcher wordmark (the R with its notch over LAUNCHER)
+    if let Some(word) = app.textures.bundled(crate::ui::RUS_WORDMARK) {
+        let s = word.size_vec2();
+        let h = 34.0;
+        let r =
+            Rect::from_min_size(Pos2::new(rect.left() + 22.0, rect.center().y - h / 2.0), Vec2::new(h * s.x / s.y, h));
+        egui::Image::new((word.id(), r.size())).paint_at(ui, r);
+    } else {
+        let g = widgets::galley_spaced(ui, "RUS", semibold(14.0), TEXT_1, f32::INFINITY, 2.2);
+        painter.galley(Pos2::new(rect.left() + 24.0, rect.center().y - 14.0), g, TEXT_1);
+        let g = widgets::galley_spaced(ui, "LAUNCHER", semibold(9.5), TEXT_3, f32::INFINITY, 2.0);
+        painter.galley(Pos2::new(rect.left() + 24.0, rect.center().y + 2.0), g, TEXT_3);
     }
-    let g = widgets::galley_spaced(ui, "RUS", semibold(14.0), TEXT_1, f32::INFINITY, 2.2);
-    painter.galley(Pos2::new(rect.left() + 58.0, rect.center().y - 14.0), g, TEXT_1);
-    let g = widgets::galley_spaced(ui, "LAUNCHER", semibold(9.5), TEXT_3, f32::INFINITY, 2.0);
-    painter.galley(Pos2::new(rect.left() + 58.0, rect.center().y + 2.0), g, TEXT_3);
 
     // nav
     let items = [
@@ -1125,26 +1000,5 @@ fn switcher(app: &mut App, ui: &mut Ui) {
         app.popover = None;
         let modal = Modal::new_instance(app);
         app.open_modal(modal);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn startup_logo_timing() {
-        let (logo, _, ink) = Splash::at(0.0, None);
-        assert_eq!((logo, ink), (0.0, 1.0));
-        let (logo, scale, ink) = Splash::at(0.9, None);
-        assert!(logo > 0.99 && (scale - 1.0).abs() < 1e-3 && ink == 1.0);
-        // the logo is gone before the ink lifts
-        assert_eq!(Splash::at(REVEAL_AT, None).0, 0.0);
-        let total = REVEAL_AT + REVEAL;
-        assert!((1.5..=2.0).contains(&total), "about 1.5-2 s in all");
-        assert_eq!(Splash::at(total, None).2, 0.0);
-        // a skip at 0.5 s finishes within about a third of a second
-        assert_eq!(Splash::at(0.5 + SKIP * 1.4, Some(0.5)).2, 0.0);
-        assert!(Splash::at(0.5 + SKIP, Some(0.5)).0 == 0.0);
     }
 }

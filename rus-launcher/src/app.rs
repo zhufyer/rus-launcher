@@ -208,15 +208,16 @@ pub struct App {
     pub dirty: bool,
     pub saved_at: Instant,
     pub started: Instant,
-    /// The startup logo, while it shows.
-    pub splash: Option<crate::ui::shell::Splash>,
+    /// The startup window (update gate), while it is up.
+    pub boot: Option<crate::boot::Boot>,
     pub screenshot: Option<crate::shots::ShotPlan>,
     pub frame: u64,
     pub window: crate::window::Window,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    /// `gate`: open with the startup window (see `crate::boot`).
+    pub fn new(cc: &eframe::CreationContext<'_>, gate: bool) -> Self {
         crate::theme::install(&cc.egui_ctx);
         let data_dir = rus_core::paths::data_dir().unwrap_or_else(|| std::env::temp_dir().join("rus-launcher"));
         let _ = std::fs::create_dir_all(&data_dir);
@@ -234,17 +235,9 @@ impl App {
         let waker_ctx = ctx.clone();
         let waker: Waker = std::sync::Arc::new(move || waker_ctx.request_repaint());
         let screenshot = crate::shots::ShotPlan::from_env();
-        // the Zhufyer Play startup logo: the setting, never after an update restart
-        // or twice in quick succession (rus_core::startup), never in screenshots
-        let splash = match &screenshot {
-            Some(plan) => plan.page == "splash",
-            None => {
-                std::env::var_os("RUS_NO_SPLASH").is_none()
-                    && rus_core::startup::should_show(&data_dir, state.settings.show_startup_logo)
-            }
-        }
-        .then(|| crate::ui::shell::Splash::new(&cc.egui_ctx));
-        let window = crate::window::Window::new(&data_dir, screenshot.is_some());
+        let held = screenshot.as_ref().is_some_and(|plan| plan.page == "splash");
+        let boot = gate.then(|| crate::boot::Boot::new(&cc.egui_ctx, held));
+        let window = crate::window::Window::new(&data_dir, screenshot.is_some() && !gate, gate);
         let mut app = Self {
             textures: Textures::new(cache.clone()),
             modrinth: Modrinth::new(cache.clone()),
@@ -274,7 +267,7 @@ impl App {
             dirty: false,
             saved_at: Instant::now(),
             started: Instant::now(),
-            splash,
+            boot,
             screenshot,
             frame: 0,
             window,
@@ -292,7 +285,7 @@ impl App {
             app.state.migrated_from = None;
             app.dirty = true;
         }
-        app.services.boot(&app.state, &app.root, &app.cache, &app.data_dir);
+        app.services.boot(&app.state, &app.root, &app.cache, &app.data_dir, gate);
         crate::accounts::apply(&mut app);
         if let Some(plan) = app.screenshot.clone() {
             plan.apply(&mut app);
@@ -461,8 +454,8 @@ impl App {
 
 impl eframe::App for App {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        if self.splash.is_some() {
-            // the brand kit's ink, so nothing around the startup logo flashes another shade
+        if self.boot.is_some() {
+            // the brand kit's ink, so nothing around the startup window flashes another shade
             return egui::Rgba::from(crate::ui::STUDIO_INK).to_array();
         }
         [0.0235, 0.0275, 0.035, 1.0]
@@ -478,18 +471,14 @@ impl eframe::App for App {
         self.window.update(ctx, frame);
         self.textures.pump(ctx);
         crate::services::poll(self);
-        // the launcher is drawn (and its pictures load) under the startup logo, so
-        // lifting the logo shows a ready page; keys and clicks meanwhile only skip it
-        let splash = self.splash.is_some();
-        if !splash {
-            self.keyboard(ctx);
-        }
-        crate::ui::shell::frame(self, ctx);
-        if splash && crate::ui::shell::splash(self, ctx) {
+        // the startup window: the update gate, then it grows into the launcher
+        if self.boot.is_some() && crate::boot::show(self, ctx) {
             self.autosave();
             crate::shots::after_frame(self, ctx);
             return;
         }
+        self.keyboard(ctx);
+        crate::ui::shell::frame(self, ctx);
         crate::ui::modals::show(self, ctx);
         crate::ui::palette::show(self, ctx);
         crate::ui::toasts::show(self, ctx);

@@ -206,12 +206,13 @@ impl Services {
 
     /// Work that starts with the window: the version list, the skin, the
     /// launcher update check, categories. All of it in the background.
-    pub fn boot(&mut self, state: &State, root: &GameRoot, cache: &Cache, data_dir: &Path) {
+    pub fn boot(&mut self, state: &State, root: &GameRoot, cache: &Cache, data_dir: &Path, gate: bool) {
         let c = cache.clone();
         self.manifest_job.start(self.w(), move |_| Manifest::fetch(&c));
         let c = cache.clone();
         self.categories_job.start(self.w(), move |_| Modrinth::new(c).categories());
-        if state.settings.check_updates && std::env::var_os("RUS_NO_UPDATE_CHECK").is_none() {
+        // with the startup window up, it does this check itself before the launcher opens
+        if !gate && state.settings.check_updates && std::env::var_os("RUS_NO_UPDATE_CHECK").is_none() {
             self.release_job.start(self.w(), |_| rus_core::updater::latest());
         }
         self.horizon.installed = horizon::installed(&root.horizon());

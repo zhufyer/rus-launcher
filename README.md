@@ -44,7 +44,7 @@ A fast, native Minecraft launcher written in Rust with egui.
 - **Every version, every loader**: Vanilla, Fabric, Quilt, Forge and NeoForge, with the right Java found or downloaded for you.
 - **Modrinth built in**: search, install and update mods, resource packs, shader packs and modpacks, dependencies included.
 - **Horizon**: play [Horizon](https://playhorizon.dev), Minecraft: Java Edition 26.4.1 rewritten in Rust, as its own instance type. Rus Launcher installs Horizon's own signed launcher from Horizon's GitHub releases and the vanilla files it builds from. You need your own copy of Java Edition.
-- **Opens fast**: the Zhufyer Play logo for a moment while settings, instances and the network load behind it (turn it off in Settings › Launcher).
+- **Startup window**: a small Zhufyer Play popup checks GitHub for a new version before the launcher opens, installs it if there is one, then grows into the launcher as a normal window, never full screen (Settings › Launcher).
 - **One Setup**: a per-user installer (no administrator rights) with shortcuts, an uninstaller, and Horizon as an optional component.
 
 ## Screens
@@ -52,8 +52,8 @@ A fast, native Minecraft launcher written in Rust with egui.
 Every shot is the real interface, rendered headless.
 
 <p align="center">
-  <img src="docs/startup-logo.jpg" alt="Startup logo" width="100%"><br>
-  <sub><b>Startup</b> — the Zhufyer Play logo for a moment while the launcher loads behind it</sub>
+  <img src="docs/startup-window.jpg" alt="Startup window" width="100%"><br>
+  <sub><b>Startup</b> — a small popup checks for updates, then the launcher opens as a normal window</sub>
 </p>
 
 <br>

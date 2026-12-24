@@ -20,6 +20,9 @@ use crate::widgets;
 /// The studio's name and its bundled pictures (Zhufyer Play, the venom-Z brand kit, dark-background
 /// variants). The R stays the app's own logo and icon.
 pub use rus_core::STUDIO;
+/// The app's own wordmark (RUS over LAUNCHER) and its R mark.
+pub const RUS_WORDMARK: &str = "brand/rus-wordmark.png";
+pub const RUS_MARK: &str = "brand/mark.png";
 pub const STUDIO_MARK_SM: &str = "brand/zhufyer-play-mark-sm.png";
 pub const STUDIO_LOGOTYPE: &str = "brand/zhufyer-play-logotype.png";
 pub const STUDIO_LOGOTYPE_LG: &str = "brand/zhufyer-play-logotype-lg.png";

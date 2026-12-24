@@ -57,18 +57,26 @@ programs on Windows:
 * Setup is a fixed 880 x 560 window, centred; it cannot be maximized or made
   full screen.
 
-## Startup logo (0.5.3)
+## Startup window (0.5.4)
 
-When the launcher opens it first shows the Zhufyer Play logotype centred on the brand kit's ink
-(`#0A0C19`): the logo fades in, holds, fades out, then the ink lifts and the launcher shows through,
-about 1.8 s in all. The launcher itself is drawn underneath from the first frame, so settings,
-instances, pictures and network checks load while the logo is up; the logotype is decoded before
-the first frame so it never pops in late. The window clears to the same ink while the logo shows,
-and the borderless-window fix (`rus_core::window_frame`) runs on every frame as usual, so there is
-no black strip.
+The launcher now opens in two steps:
 
-- A click or any key cuts it short (about a third of a second); dragging moves the window.
-- `rus_core::startup` decides: off when Settings › Launcher › "Show startup logo" is off, off for a
-  launcher the updater restarted (`RUS_LAUNCHER_RESTARTED`), and off when it was shown in the last
-  20 s (marker file `startup-logo` in the data folder), so a restart loop never shows it twice.
-- `RUS_NO_SPLASH=1` turns it off for one run; `RUS_SHOT_PAGE=splash` holds it for a screenshot.
+1. **A small popup** (520 x 320, borderless, not resizable, never maximized or full screen) on the
+   brand kit's ink (`#0A0C19`): the Zhufyer Play logotype, a venom-green progress bar under it, the
+   status line ("Checking for updates…", "Downloading Rus Launcher 0.5.x… 42%", "Up to date · 0.5.4")
+   and, at the bottom, the Rus Launcher R with the version. The popup can be dragged and has a close
+   button.
+2. **The update gate**: while it is up, the popup asks GitHub for the newest release
+   (`rus_core::updater::latest`). A newer build for this machine is downloaded (the bar shows real
+   progress), put in place and started; the new build opens straight into the launcher. A version
+   the player said "Later" to, or one without a build for this machine, is only offered (bell and
+   Settings › Launcher). Offline, an error, or no answer within 8 s: the launcher opens anyway.
+3. **The launcher window**: the popup grows around its own centre into the launcher's window at the
+   remembered size, fitted to the screen (`window::fit_size`) and pulled back onto it
+   (`window::centered_on`). It always opens as a normal window: a maximized state saved when the
+   launcher was closed is not restored.
+
+The popup shows for at least 1.3 s. It is skipped (the launcher opens directly, and the update check
+runs in the background as before) when Settings › Launcher › "Show startup window" is off, right after
+the updater restarted the launcher (`RUS_LAUNCHER_RESTARTED`), when it was shown in the last 20 s
+(`rus_core::startup`), and with `RUS_NO_SPLASH=1`. `RUS_SHOT_PAGE=splash` holds it for a screenshot.
