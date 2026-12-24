@@ -44,11 +44,19 @@ A fast, native Minecraft launcher written in Rust with egui.
 - **Every version, every loader**: Vanilla, Fabric, Quilt, Forge and NeoForge, with the right Java found or downloaded for you.
 - **Modrinth built in**: search, install and update mods, resource packs, shader packs and modpacks, dependencies included.
 - **Horizon**: play [Horizon](https://playhorizon.dev), Minecraft: Java Edition 26.4.1 rewritten in Rust, as its own instance type. Rus Launcher installs Horizon's own signed launcher from Horizon's GitHub releases and the vanilla files it builds from. You need your own copy of Java Edition.
+- **Opens fast**: the Zhufyer Play logo for a moment while settings, instances and the network load behind it (turn it off in Settings › Launcher).
 - **One Setup**: a per-user installer (no administrator rights) with shortcuts, an uninstaller, and Horizon as an optional component.
 
 ## Screens
 
 Every shot is the real interface, rendered headless.
+
+<p align="center">
+  <img src="docs/startup-logo.jpg" alt="Startup logo" width="100%"><br>
+  <sub><b>Startup</b> — the Zhufyer Play logo for a moment while the launcher loads behind it</sub>
+</p>
+
+<br>
 
 <p align="center">
   <img src="docs/home.jpg" alt="Home" width="100%"><br>
@@ -109,7 +117,7 @@ Horizon is made by the Horizon Team and its contributors and released under the 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/zhufyer-play/zhufyer-play-logotype-640.png">
-    <img src="assets/brand/zhufyer-play/zhufyer-play-logotype-on-light-1200.png" alt="Zhufyer Play" width="200">
+    <img src="assets/brand/zhufyer-play/zhufyer-play-logotype-on-light-1200.png" alt="Zhufyer Play" width="240">
   </picture><br>
   <sub>Rus Launcher is made by Zhufyer Play.</sub>
 </p>

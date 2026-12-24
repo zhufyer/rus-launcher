@@ -28,6 +28,7 @@ pub mod servers;
 pub mod settings;
 pub mod skin;
 pub mod skins;
+pub mod startup;
 pub mod state;
 pub mod task;
 pub mod updater;

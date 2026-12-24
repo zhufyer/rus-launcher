@@ -141,6 +141,9 @@ pub struct Settings {
     /// Shown once: the Horizon introduction on Home.
     #[serde(default)]
     pub horizon_intro_seen: bool,
+    /// The Zhufyer Play logo for a moment when the launcher opens (Settings > Launcher).
+    #[serde(default = "yes")]
+    pub show_startup_logo: bool,
 }
 
 impl Default for Settings {
@@ -159,6 +162,7 @@ impl Default for Settings {
             library_sort: LibrarySort::LastPlayed,
             download_threads: None,
             horizon_intro_seen: false,
+            show_startup_logo: true,
         }
     }
 }
@@ -218,6 +222,8 @@ mod tests {
         assert_eq!(s.memory_mb, 4096);
         assert!(s.close_on_play);
         assert!(s.java_auto);
+        assert!(s.show_startup_logo, "settings from 0.5.2 and older keep the startup logo on");
+        assert!(Settings::default().show_startup_logo);
         assert_eq!(s.threads(), 8);
         assert_eq!(SkinSource::parse("elyby"), SkinSource::ElyBy);
     }

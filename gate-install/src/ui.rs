@@ -14,8 +14,8 @@ use crate::install::{self, Options, Shared};
 
 const POSTER: &[u8] = include_bytes!("../../rus-launcher/assets/launcher/posters/26.3_cushion.jpg");
 const WORDMARK: &[u8] = include_bytes!("../../rus-launcher/assets/launcher/brand/rus.png");
-/// The studio, Zhufyer Play: mark and logotype for the sidebar footer (about 2x the drawn size).
-const STUDIO_MARK: &[u8] = include_bytes!("../assets/zhufyer-play-mark.png");
+/// The studio, Zhufyer Play: its logotype (venom Z + HUFYER + PLAY, dark-background variant) for the
+/// sidebar footer, about 3x the drawn size.
 const STUDIO_LOGOTYPE: &[u8] = include_bytes!("../assets/zhufyer-play-logotype.png");
 const FONT_REGULAR: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");
 const FONT_MEDIUM: &[u8] = include_bytes!("../assets/Inter-Medium.ttf");
@@ -66,7 +66,6 @@ struct Setup {
     error: Option<String>,
     poster: TextureHandle,
     wordmark: TextureHandle,
-    studio_mark: TextureHandle,
     studio_logotype: TextureHandle,
     shot: Option<(String, f64, bool)>,
     started: f64,
@@ -146,7 +145,6 @@ impl Setup {
             error: None,
             poster: texture(&cc.egui_ctx, "poster", POSTER),
             wordmark: texture(&cc.egui_ctx, "wordmark", WORDMARK),
-            studio_mark: texture(&cc.egui_ctx, "studio-mark", STUDIO_MARK),
             studio_logotype: texture(&cc.egui_ctx, "studio-logotype", STUDIO_LOGOTYPE),
             shot: shot.map(|p| (p, 2.5, false)),
             started: 0.0,
@@ -490,15 +488,13 @@ impl Setup {
             );
             y += 34.0;
         }
-        // the studio: Zhufyer Play mark + logotype, then the version
+        // the studio: the Zhufyer Play logotype (the Z is its mark), then the version
         let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
         let cy = side.bottom() - 30.0;
-        let mark = Rect::from_center_size(Pos2::new(side.left() + 42.0, cy), Vec2::splat(20.0));
-        painter.image(self.studio_mark.id(), mark, uv, Color32::WHITE);
         let s = self.studio_logotype.size_vec2();
-        let h = 9.5;
-        let logo = Rect::from_min_size(Pos2::new(mark.right() + 10.0, cy - h / 2.0), Vec2::new(h * s.x / s.y, h));
-        painter.image(self.studio_logotype.id(), logo, uv, Color32::from_white_alpha(235));
+        let h = 20.0;
+        let logo = Rect::from_min_size(Pos2::new(side.left() + 32.0, cy - h / 2.0), Vec2::new(h * s.x / s.y, h));
+        painter.image(self.studio_logotype.id(), logo, uv, Color32::WHITE);
         painter.text(
             Pos2::new(logo.right() + 8.0, cy),
             Align2::LEFT_CENTER,

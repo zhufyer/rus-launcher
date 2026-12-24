@@ -180,6 +180,8 @@ fn swap_and_start(staged: &Path, target: &Path) -> Result<()> {
     std::fs::rename(staged, target).at(target)?;
     let mut command = std::process::Command::new(target);
     command.args(std::env::args_os().skip(1));
+    // the new build opens straight into the launcher (no startup logo twice)
+    command.env(crate::startup::RESTARTED_ENV, "1");
     command.spawn().map(|_| ()).map_err(|e| Error::Other(format!("The new build did not start ({e}).")))
 }
 
@@ -193,8 +195,10 @@ fn swap_and_start(staged: &Path, target: &Path) -> Result<()> {
         old = target.display()
     );
     std::fs::write(&script, body).at(&script)?;
+    // `start` hands cmd's environment to the new build: it opens without the startup logo
     std::process::Command::new("cmd")
         .args(["/C", &script.to_string_lossy()])
+        .env(crate::startup::RESTARTED_ENV, "1")
         .creation_flags(0x0800_0000)
         .spawn()
         .map(|_| ())

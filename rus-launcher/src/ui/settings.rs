@@ -633,7 +633,7 @@ fn java(app: &mut App, ui: &mut Ui) {
 /* ------------------------------------------------------------- launcher */
 
 fn launcher(app: &mut App, ui: &mut Ui) {
-    heading(ui, "Launcher", "Updates and language.");
+    heading(ui, "Launcher", "Updates, language and startup.");
     group(ui, |ui| {
         let (text, color) = match &app.services.release {
             Some(r) => (
@@ -667,6 +667,13 @@ fn launcher(app: &mut App, ui: &mut Ui) {
             let mut on = app.state.settings.check_updates;
             if widgets::switch(ui, &mut on, Id::new("check-updates")).clicked() {
                 app.state.settings.check_updates = on;
+                app.save_soon();
+            }
+        });
+        row(ui, "Show startup logo", "The Zhufyer Play logo for a moment while the launcher loads.", |ui| {
+            let mut on = app.state.settings.show_startup_logo;
+            if widgets::switch(ui, &mut on, Id::new("startup-logo")).clicked() {
+                app.state.settings.show_startup_logo = on;
                 app.save_soon();
             }
         });
@@ -785,33 +792,34 @@ fn horizon(app: &mut App, ui: &mut Ui) {
 
 /* ---------------------------------------------------------------- about */
 
-/// "Made by" card: the Zhufyer Play mark and logotype (drawn for dark backgrounds).
+/// "Made by" card: the Zhufyer Play logotype (venom Z + HUFYER + PLAY), drawn for dark backgrounds.
 fn studio(app: &mut App, ui: &mut Ui) {
-    let mark = app.textures.bundled(crate::ui::STUDIO_MARK);
     let logotype = app.textures.bundled(crate::ui::STUDIO_LOGOTYPE);
     let width = ui.available_width().min(420.0);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 72.0), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 84.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, radius(R_LG), BG_2);
+    painter.rect_filled(rect, radius(R_LG), crate::ui::STUDIO_INK);
     painter.rect_stroke(rect, radius(R_LG), egui::Stroke::new(1.0_f32, LINE_1), StrokeKind::Inside);
-    let m = Rect::from_min_size(rect.min + Vec2::new(16.0, 12.0), Vec2::splat(48.0));
-    if let Some(mark) = mark {
-        egui::Image::new((mark.id(), m.size())).paint_at(ui, m);
-    }
-    let x = m.right() + 16.0;
+    // the kit's venom accent bar
+    painter.rect_filled(
+        Rect::from_min_size(rect.min + Vec2::new(20.0, 16.0), Vec2::new(26.0, 3.0)),
+        radius(2),
+        crate::ui::STUDIO_VENOM,
+    );
     let g = widgets::galley_spaced(ui, "MADE BY", semibold(10.5), TEXT_3, f32::INFINITY, 1.6);
-    painter.galley(Pos2::new(x, rect.top() + 17.0), g, TEXT_3);
+    painter.galley(Pos2::new(rect.left() + 56.0, rect.top() + 10.5), g, TEXT_3);
+    let x = rect.left() + 20.0;
     if let Some(t) = logotype {
         let s = t.size_vec2();
-        let h = 16.0;
-        let r = Rect::from_min_size(Pos2::new(x, rect.top() + 37.0), Vec2::new(h * s.x / s.y, h));
+        let h = 30.0;
+        let r = Rect::from_min_size(Pos2::new(x, rect.top() + 34.0), Vec2::new(h * s.x / s.y, h));
         egui::Image::new((t.id(), r.size())).paint_at(ui, r);
     } else {
         painter.text(
-            Pos2::new(x, rect.top() + 37.0),
+            Pos2::new(x, rect.top() + 34.0),
             egui::Align2::LEFT_TOP,
             crate::ui::STUDIO,
-            semibold(16.0),
+            semibold(18.0),
             TEXT_1,
         );
     }

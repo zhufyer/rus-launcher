@@ -927,7 +927,7 @@ dependencies = [
 
 [[package]]
 name = "gate-install"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "eframe",
  "flate2",
@@ -2403,7 +2403,7 @@ dependencies = [
 
 [[package]]
 name = "rus-core"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -2424,7 +2424,7 @@ dependencies = [
 
 [[package]]
 name = "rus-launcher"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "eframe",
  "egui",

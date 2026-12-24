@@ -208,7 +208,8 @@ pub struct App {
     pub dirty: bool,
     pub saved_at: Instant,
     pub started: Instant,
-    pub splash: bool,
+    /// The startup logo, while it shows.
+    pub splash: Option<crate::ui::shell::Splash>,
     pub screenshot: Option<crate::shots::ShotPlan>,
     pub frame: u64,
     pub window: crate::window::Window,
@@ -233,10 +234,16 @@ impl App {
         let waker_ctx = ctx.clone();
         let waker: Waker = std::sync::Arc::new(move || waker_ctx.request_repaint());
         let screenshot = crate::shots::ShotPlan::from_env();
+        // the Zhufyer Play startup logo: the setting, never after an update restart
+        // or twice in quick succession (rus_core::startup), never in screenshots
         let splash = match &screenshot {
             Some(plan) => plan.page == "splash",
-            None => std::env::var_os("RUS_NO_SPLASH").is_none(),
-        };
+            None => {
+                std::env::var_os("RUS_NO_SPLASH").is_none()
+                    && rus_core::startup::should_show(&data_dir, state.settings.show_startup_logo)
+            }
+        }
+        .then(|| crate::ui::shell::Splash::new(&cc.egui_ctx));
         let window = crate::window::Window::new(&data_dir, screenshot.is_some());
         let mut app = Self {
             textures: Textures::new(cache.clone()),
@@ -454,6 +461,10 @@ impl App {
 
 impl eframe::App for App {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        if self.splash.is_some() {
+            // the brand kit's ink, so nothing around the startup logo flashes another shade
+            return egui::Rgba::from(crate::ui::STUDIO_INK).to_array();
+        }
         [0.0235, 0.0275, 0.035, 1.0]
     }
 
@@ -467,12 +478,18 @@ impl eframe::App for App {
         self.window.update(ctx, frame);
         self.textures.pump(ctx);
         crate::services::poll(self);
-        self.keyboard(ctx);
-        if self.splash && crate::ui::shell::splash(self, ctx) {
+        // the launcher is drawn (and its pictures load) under the startup logo, so
+        // lifting the logo shows a ready page; keys and clicks meanwhile only skip it
+        let splash = self.splash.is_some();
+        if !splash {
+            self.keyboard(ctx);
+        }
+        crate::ui::shell::frame(self, ctx);
+        if splash && crate::ui::shell::splash(self, ctx) {
+            self.autosave();
             crate::shots::after_frame(self, ctx);
             return;
         }
-        crate::ui::shell::frame(self, ctx);
         crate::ui::modals::show(self, ctx);
         crate::ui::palette::show(self, ctx);
         crate::ui::toasts::show(self, ctx);

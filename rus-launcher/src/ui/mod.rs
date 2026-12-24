@@ -17,12 +17,15 @@ use crate::app::App;
 use crate::theme::*;
 use crate::widgets;
 
-/// The studio's name and its bundled pictures (Zhufyer Play). The R stays the app's own logo.
+/// The studio's name and its bundled pictures (Zhufyer Play, the venom-Z brand kit, dark-background
+/// variants). The R stays the app's own logo and icon.
 pub use rus_core::STUDIO;
-pub const STUDIO_MARK: &str = "brand/zhufyer-play-mark.png";
 pub const STUDIO_MARK_SM: &str = "brand/zhufyer-play-mark-sm.png";
 pub const STUDIO_LOGOTYPE: &str = "brand/zhufyer-play-logotype.png";
-pub const STUDIO_LOGOTYPE_SM: &str = "brand/zhufyer-play-logotype-sm.png";
+pub const STUDIO_LOGOTYPE_LG: &str = "brand/zhufyer-play-logotype-lg.png";
+/// The brand kit's ink and venom green.
+pub const STUDIO_INK: egui::Color32 = egui::Color32::from_rgb(0x0a, 0x0c, 0x19);
+pub const STUDIO_VENOM: egui::Color32 = egui::Color32::from_rgb(0x16, 0xc4, 0x5f);
 
 /// The picture an instance is shown with, when it is ready.
 pub fn cover_texture(app: &mut App, instance: &Instance) -> Option<TextureHandle> {

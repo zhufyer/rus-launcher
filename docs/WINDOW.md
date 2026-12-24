@@ -56,3 +56,19 @@ programs on Windows:
   maximized.
 * Setup is a fixed 880 x 560 window, centred; it cannot be maximized or made
   full screen.
+
+## Startup logo (0.5.3)
+
+When the launcher opens it first shows the Zhufyer Play logotype centred on the brand kit's ink
+(`#0A0C19`): the logo fades in, holds, fades out, then the ink lifts and the launcher shows through,
+about 1.8 s in all. The launcher itself is drawn underneath from the first frame, so settings,
+instances, pictures and network checks load while the logo is up; the logotype is decoded before
+the first frame so it never pops in late. The window clears to the same ink while the logo shows,
+and the borderless-window fix (`rus_core::window_frame`) runs on every frame as usual, so there is
+no black strip.
+
+- A click or any key cuts it short (about a third of a second); dragging moves the window.
+- `rus_core::startup` decides: off when Settings › Launcher › "Show startup logo" is off, off for a
+  launcher the updater restarted (`RUS_LAUNCHER_RESTARTED`), and off when it was shown in the last
+  20 s (marker file `startup-logo` in the data folder), so a restart loop never shows it twice.
+- `RUS_NO_SPLASH=1` turns it off for one run; `RUS_SHOT_PAGE=splash` holds it for a screenshot.
