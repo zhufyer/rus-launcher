@@ -70,6 +70,37 @@ jobs:
           reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\RusLauncher" 2>$null
           if ($LASTEXITCODE -eq 0) { throw "uninstall entry still registered" }
           exit 0
+      - name: Upgrade over 0.5.1 and uninstall
+        shell: pwsh
+        run: |
+          # an existing 0.5.1 install (studio still under its old name) must upgrade in place:
+          # same folder, same uninstall entry, new Publisher, and the uninstaller still removes it all
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RusLauncher"
+          $dir = Join-Path $env:RUNNER_TEMP "RusUpgrade"
+          Invoke-WebRequest -Uri "https://github.com/zhufyer/rus-launcher/releases/download/v0.5.1/RusLauncher-Setup-0.5.1-windows-x86_64.exe" -OutFile old-setup.exe
+          $p = Start-Process -FilePath ".\old-setup.exe" -ArgumentList @("--silent", "--no-shortcuts", "--dir", "`"$dir`"") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "0.5.1 install exited with $($p.ExitCode)" }
+          $before = Get-ItemProperty $key
+          Write-Host "0.5.1: Publisher=$($before.Publisher) DisplayVersion=$($before.DisplayVersion)"
+          if ($before.DisplayVersion -ne "0.5.1") { throw "0.5.1 did not register" }
+          $p = Start-Process -FilePath "target\release\rus-launcher-setup.exe" -ArgumentList @("--silent", "--no-shortcuts", "--dir", "`"$dir`"") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "upgrade exited with $($p.ExitCode)" }
+          $after = Get-ItemProperty $key
+          Write-Host "upgraded: Publisher=$($after.Publisher) DisplayVersion=$($after.DisplayVersion) InstallLocation=$($after.InstallLocation)"
+          if ($after.Publisher -ne "Zhufyer Play") { throw "Publisher not updated" }
+          if ($after.DisplayVersion -ne "${{ steps.version.outputs.version }}") { throw "DisplayVersion not updated" }
+          if (-not (Test-Path (Join-Path $after.InstallLocation "rus-launcher.exe"))) { throw "InstallLocation does not hold the launcher" }
+          $want = (Get-FileHash "target\release\rus-launcher.exe").Hash
+          $got = (Get-FileHash (Join-Path $dir "rus-launcher.exe")).Hash
+          if ($want -ne $got) { throw "launcher not replaced" }
+          $entries = @(Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq "Rus Launcher" })
+          if ($entries.Count -ne 1) { throw "expected one uninstall entry, found $($entries.Count)" }
+          $p = Start-Process -FilePath (Join-Path $dir "uninstall.exe") -ArgumentList @("--uninstall", "--silent") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "uninstall exited with $($p.ExitCode)" }
+          Start-Sleep -Seconds 5
+          if (Test-Path (Join-Path $dir "rus-launcher.exe")) { throw "launcher still there after uninstall" }
+          if (Test-Path $key) { throw "uninstall entry still registered" }
+          exit 0
       - name: Package
         shell: bash
         run: |
@@ -118,6 +149,23 @@ jobs:
           "$HOME/.local/lib/rus-launcher/uninstall" --uninstall --silent
           test ! -e "$HOME/.local/lib/rus-launcher/rus-launcher"
           test ! -e "$XDG_DATA_HOME/applications/rus-launcher.desktop"
+      - name: Upgrade over 0.5.1 and uninstall
+        run: |
+          set -e
+          # an existing 0.5.1 install must upgrade in place and the uninstaller must still remove it all
+          export HOME="$RUNNER_TEMP/home-upgrade" XDG_DATA_HOME="$RUNNER_TEMP/home-upgrade/.local/share"
+          mkdir -p "$HOME/Desktop"
+          curl -fsSL -o old-setup "https://github.com/zhufyer/rus-launcher/releases/download/v0.5.1/RusLauncher-Setup-0.5.1-linux-x86_64"
+          chmod +x old-setup
+          ./old-setup --silent
+          test -x "$HOME/.local/lib/rus-launcher/rus-launcher"
+          target/release/rus-launcher-setup --silent
+          cmp target/release/rus-launcher "$HOME/.local/lib/rus-launcher/rus-launcher"
+          grep -q "^Comment=Minecraft launcher by Zhufyer Play$" "$XDG_DATA_HOME/applications/rus-launcher.desktop"
+          "$HOME/.local/lib/rus-launcher/uninstall" --uninstall --silent
+          test ! -e "$HOME/.local/lib/rus-launcher/rus-launcher"
+          test ! -e "$XDG_DATA_HOME/applications/rus-launcher.desktop"
+          test ! -e "$HOME/Desktop/rus-launcher.desktop"
       - name: Screenshot (headless)
         run: |
           mkdir -p shots
@@ -129,6 +177,13 @@ jobs:
             RUS_SHOT="shots/accounts-$modal.png" RUS_SHOT_PAGE=home RUS_SHOT_MODAL=$modal RUS_SHOT_WAIT=6 timeout 90 xvfb-run -a -s "-screen 0 1440x900x24" target/release/rus-launcher || echo "screenshot $modal failed"
           done
           RUS_SHOT=shots/settings-accounts.png RUS_SHOT_PAGE=settings-accounts RUS_SHOT_WAIT=6 timeout 90 xvfb-run -a -s "-screen 0 1440x900x24" target/release/rus-launcher || echo "screenshot settings-accounts failed"
+          # studio branding (Zhufyer Play): splash, About, Setup sidebar footer
+          for page in splash settings-about home; do
+            RUS_SHOT="shots/rebrand-$page.png" RUS_SHOT_PAGE=$page RUS_SHOT_WAIT=6 timeout 90 xvfb-run -a -s "-screen 0 1440x900x24" target/release/rus-launcher || echo "screenshot rebrand $page failed"
+          done
+          for step in welcome done; do
+            RUS_SHOT="shots/rebrand-setup-$step.png" RUS_SHOT_PAGE=$step timeout 60 xvfb-run -a -s "-screen 0 1440x900x24" target/release/rus-launcher-setup || echo "setup screenshot $step failed"
+          done
           RUS_SHOT=shots/setup.png timeout 60 xvfb-run -a -s "-screen 0 1440x900x24" target/release/rus-launcher-setup || echo "setup screenshot failed"
           # the window at the minimum, a common and a large size (docs/WINDOW.md)
           for size in 1024x640 1280x800 1920x1080; do

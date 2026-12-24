@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(not(windows), allow(dead_code))]
 pub const PRODUCT: &str = "Rus Launcher";
 #[cfg_attr(not(windows), allow(dead_code))]
-pub const PUBLISHER: &str = "Obsifox Studio";
+pub const PUBLISHER: &str = rus_core::STUDIO;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[cfg(windows)]
 pub const UNINSTALL_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\RusLauncher";
@@ -388,7 +388,7 @@ fn shortcuts(dir: &Path, launcher: &Path, _uninstaller: &Path, o: &Options) -> V
 #[cfg(not(windows))]
 fn desktop_entry(dir: &Path, launcher: &Path, uninstaller: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Rus Launcher\nGenericName=Minecraft launcher\nComment=Minecraft launcher by Obsifox Studio\nExec=\"{exe}\"\nPath={dir}\nIcon={icon}\nTerminal=false\nCategories=Game;\nStartupWMClass=rus-launcher\nActions=uninstall;\n\n[Desktop Action uninstall]\nName=Uninstall Rus Launcher\nExec=\"{un}\" --uninstall\n",
+        "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Rus Launcher\nGenericName=Minecraft launcher\nComment=Minecraft launcher by Zhufyer Play\nExec=\"{exe}\"\nPath={dir}\nIcon={icon}\nTerminal=false\nCategories=Game;\nStartupWMClass=rus-launcher\nActions=uninstall;\n\n[Desktop Action uninstall]\nName=Uninstall Rus Launcher\nExec=\"{un}\" --uninstall\n",
         exe = launcher.display(),
         dir = dir.display(),
         icon = dir.join("icon.png").display(),
@@ -563,6 +563,25 @@ mod tests {
         let d = std::env::temp_dir().join(format!("rus-setup-test-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         d
+    }
+
+    /// Upgrades over 0.5.0/0.5.1 must land in the same folder and the same
+    /// uninstall entry, whatever the studio is called; only Publisher changes.
+    #[test]
+    fn install_identifiers_survive_the_studio_rename() {
+        assert_eq!(PUBLISHER, "Zhufyer Play");
+        assert_eq!(PRODUCT, "Rus Launcher");
+        let dir = default_dir().to_string_lossy().to_lowercase();
+        let name = default_dir().file_name().unwrap().to_string_lossy().to_lowercase();
+        assert!(!name.contains("zhufyer") && !name.contains("obsifox"), "{name}");
+        #[cfg(windows)]
+        {
+            assert!(dir.ends_with(r"programs\rus launcher"), "{dir}");
+            assert!(UNINSTALL_KEY.ends_with(r"\Uninstall\RusLauncher"));
+            assert_eq!(LAUNCHER_EXE, "rus-launcher.exe");
+        }
+        #[cfg(not(windows))]
+        assert!(dir.ends_with(".local/lib/rus-launcher"), "{dir}");
     }
 
     #[test]

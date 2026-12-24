@@ -585,6 +585,14 @@ mod tests {
     const WRONG: &str = r#"{"error":"ForbiddenOperationException","errorMessage":"Invalid credentials. Invalid username or password."}"#;
     const BAD_TOKEN: &str = r#"{"error":"ForbiddenOperationException","errorMessage":"Invalid token."}"#;
 
+    /// Saved sign-ins live under this Credential Manager service since 0.5.1;
+    /// the studio rename must not move them.
+    #[cfg(windows)]
+    #[test]
+    fn keyring_service_is_stable() {
+        assert_eq!(KeyringStore::SERVICE, "rus-launcher");
+    }
+
     fn temp(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("rus-accounts-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

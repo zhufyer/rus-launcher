@@ -28,8 +28,8 @@ fn main() {
         resource.set_icon("assets/icon.ico");
         resource.set("ProductName", "Rus Launcher Setup");
         resource.set("FileDescription", "Rus Launcher Setup");
-        resource.set("CompanyName", "Obsifox Studio");
-        resource.set("LegalCopyright", "Obsifox Studio. MIT licence.");
+        resource.set("CompanyName", "Zhufyer Play");
+        resource.set("LegalCopyright", "Copyright (c) 2026 Zhufyer Play. MIT licence.");
         if let Err(error) = resource.compile() {
             println!("cargo:warning=could not add the icon: {error}");
         }

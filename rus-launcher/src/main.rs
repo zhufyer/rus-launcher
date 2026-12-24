@@ -2,7 +2,7 @@
 // Painting helpers take many plain arguments by design, and the modal enum is
 // cloned once per frame at most.
 #![allow(clippy::too_many_arguments, clippy::type_complexity, clippy::large_enum_variant)]
-//! Rus Launcher: a Minecraft launcher by Obsifox Studio.
+//! Rus Launcher: a Minecraft launcher by Zhufyer Play.
 
 mod accounts;
 mod app;

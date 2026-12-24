@@ -10,6 +10,7 @@ use crate::icons::{self, Icon};
 use crate::services::{self, Session};
 use crate::theme::*;
 use crate::ui::modals::Modal;
+use crate::ui::{STUDIO, STUDIO_LOGOTYPE_SM, STUDIO_MARK_SM};
 use crate::widgets::{self, Button, Size};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,9 +25,11 @@ pub enum Popover {
 
 /// Draws the splash; returns true while it covers everything.
 pub fn splash(app: &mut App, ctx: &Context) -> bool {
-    let t = app.started.elapsed().as_secs_f32();
+    // screenshot mode holds the splash at full opacity
+    let held = app.screenshot.as_ref().is_some_and(|plan| plan.page == "splash");
+    let t = if held { 0.9 } else { app.started.elapsed().as_secs_f32() };
     let total = 1.5;
-    if t > total || ctx.input(|i| i.pointer.any_click() || i.key_pressed(egui::Key::Escape)) {
+    if (!held && t > total) || ctx.input(|i| i.pointer.any_click() || i.key_pressed(egui::Key::Escape)) {
         app.splash = false;
         app.page_since = app.now();
         return false;
@@ -49,8 +52,14 @@ pub fn splash(app: &mut App, ctx: &Context) -> bool {
         ui.painter().galley(rect.center() + Vec2::new(-g.size().x / 2.0, 26.0), g, TEXT_1);
         let bar = Rect::from_center_size(rect.center() + Vec2::new(0.0, 66.0), Vec2::new(140.0, 2.0));
         widgets::progress(ui.painter(), bar, Some((t / 1.1).min(1.0)), alpha(ACCENT, a), ui.input(|i| i.time));
-        let g = widgets::galley(ui, "Obsifox Studio", caption(), alpha(TEXT_4, a), f32::INFINITY);
-        ui.painter().galley(Pos2::new(rect.center().x - g.size().x / 2.0, rect.bottom() - 48.0), g, TEXT_4);
+        // the studio: Zhufyer Play logotype, small and quiet at the bottom
+        if let Some(studio) = app.textures.bundled(STUDIO_LOGOTYPE_SM) {
+            let s = studio.size_vec2();
+            let h = 11.0;
+            let r =
+                Rect::from_center_size(Pos2::new(rect.center().x, rect.bottom() - 46.0), Vec2::new(h * s.x / s.y, h));
+            egui::Image::new((studio.id(), r.size())).tint(alpha(Color32::WHITE, 0.8 * a)).paint_at(ui, r);
+        }
     });
     ctx.request_repaint();
     true
@@ -383,11 +392,12 @@ fn dock_column(app: &mut App, ui: &mut Ui, rect: Rect) {
     if response.on_hover_text("New instance").clicked() {
         app.open_modal(Modal::new_instance(app));
     }
-    if let Some(fox) = app.textures.bundled("brand/obsifox-mark.png") {
+    if let Some(studio) = app.textures.bundled(STUDIO_MARK_SM) {
         let r = Rect::from_center_size(Pos2::new(rect.center().x, rect.bottom() - 36.0), Vec2::splat(28.0));
-        egui::Image::new((fox.id(), r.size())).tint(alpha(Color32::WHITE, 0.55)).paint_at(ui, r);
         let response = ui.interact(r, Id::new("dock-studio"), Sense::click());
-        if response.on_hover_text("Obsifox Studio").clicked() {
+        let hover = ui.ctx().animate_bool_with_time(response.id.with("h"), response.hovered(), D_FAST);
+        egui::Image::new((studio.id(), r.size())).tint(alpha(Color32::WHITE, 0.6 + 0.4 * hover)).paint_at(ui, r);
+        if response.on_hover_text(STUDIO).clicked() {
             app.go(Page::Settings(SettingsSection::About));
         }
     }

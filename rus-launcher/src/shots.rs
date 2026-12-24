@@ -2,7 +2,7 @@
 //! session (Xvfb). Nothing here runs unless `RUS_SHOT` is set:
 //!
 //! * `RUS_SHOT=/path/out.png` – where to write the picture, then exit
-//! * `RUS_SHOT_PAGE=home | library | library-list | browse | settings-<section> | instance-<n>-<tab>`
+//! * `RUS_SHOT_PAGE=home | splash | library | library-list | browse | settings-<section> | instance-<n>-<tab>`
 //! * `RUS_SHOT_MODAL=new | new-horizon | edit | horizon-sign-in | palette | profile |
 //!   add-account | add-account-2fa | add-account-wrong | add-account-tlauncher | add-account-offline`
 //! * `RUS_SHOT_WAIT=seconds` – how long to let pictures and searches settle (default 6)

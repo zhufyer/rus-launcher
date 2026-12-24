@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="brand/banner.png" alt="Obsifox Studio" width="100%">
+  <img src="brand/banner.png" alt="Zhufyer Play" width="100%">
 </p>
 
-<h1 align="center">Obsifox Studio</h1>
+<h1 align="center">Zhufyer Play</h1>
 
 <p align="center">
   A game studio.<br>
@@ -34,7 +34,7 @@
 
 <p align="center">
   The studio's public project. This page is its home.<br>
-  <a href="https://github.com/obsifox/rus-launcher">github.com/obsifox/rus-launcher</a>
+  <a href="https://github.com/zhufyer/rus-launcher">github.com/zhufyer/rus-launcher</a>
 </p>
 
 ## Rus Launcher 0.5
@@ -107,5 +107,9 @@ Horizon is made by the Horizon Team and its contributors and released under the 
 <br>
 
 <p align="center">
-  <sub>Obsifox Studio · Syne</sub>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/zhufyer-play/zhufyer-play-logotype-640.png">
+    <img src="assets/brand/zhufyer-play/zhufyer-play-logotype-on-light-1200.png" alt="Zhufyer Play" width="200">
+  </picture><br>
+  <sub>Rus Launcher is made by Zhufyer Play.</sub>
 </p>

@@ -785,6 +785,39 @@ fn horizon(app: &mut App, ui: &mut Ui) {
 
 /* ---------------------------------------------------------------- about */
 
+/// "Made by" card: the Zhufyer Play mark and logotype (drawn for dark backgrounds).
+fn studio(app: &mut App, ui: &mut Ui) {
+    let mark = app.textures.bundled(crate::ui::STUDIO_MARK);
+    let logotype = app.textures.bundled(crate::ui::STUDIO_LOGOTYPE);
+    let width = ui.available_width().min(420.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 72.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, radius(R_LG), BG_2);
+    painter.rect_stroke(rect, radius(R_LG), egui::Stroke::new(1.0_f32, LINE_1), StrokeKind::Inside);
+    let m = Rect::from_min_size(rect.min + Vec2::new(16.0, 12.0), Vec2::splat(48.0));
+    if let Some(mark) = mark {
+        egui::Image::new((mark.id(), m.size())).paint_at(ui, m);
+    }
+    let x = m.right() + 16.0;
+    let g = widgets::galley_spaced(ui, "MADE BY", semibold(10.5), TEXT_3, f32::INFINITY, 1.6);
+    painter.galley(Pos2::new(x, rect.top() + 17.0), g, TEXT_3);
+    if let Some(t) = logotype {
+        let s = t.size_vec2();
+        let h = 16.0;
+        let r = Rect::from_min_size(Pos2::new(x, rect.top() + 37.0), Vec2::new(h * s.x / s.y, h));
+        egui::Image::new((t.id(), r.size())).paint_at(ui, r);
+    } else {
+        painter.text(
+            Pos2::new(x, rect.top() + 37.0),
+            egui::Align2::LEFT_TOP,
+            crate::ui::STUDIO,
+            semibold(16.0),
+            TEXT_1,
+        );
+    }
+    response.on_hover_text(crate::ui::STUDIO);
+}
+
 fn about(app: &mut App, ui: &mut Ui) {
     if let Some(t) = app.textures.bundled("brand/rus.png") {
         let s = t.size_vec2();
@@ -795,12 +828,14 @@ fn about(app: &mut App, ui: &mut Ui) {
     }
     widgets::para(
         ui,
-        &format!("Rus Launcher {} · by Obsifox Studio · MIT licence", rus_core::VERSION),
+        &format!("Rus Launcher {} · by {} · MIT licence", rus_core::VERSION, crate::ui::STUDIO),
         body_m(),
         TEXT_1,
     );
     ui.add_space(6.0);
     widgets::para(ui, "A fast, native Minecraft launcher written in Rust.", body(), TEXT_2);
+    ui.add_space(18.0);
+    studio(app, ui);
     ui.add_space(20.0);
     group(ui, |ui| {
         widgets::para(ui, "Credits", title(), TEXT_1);

@@ -233,7 +233,10 @@ impl App {
         let waker_ctx = ctx.clone();
         let waker: Waker = std::sync::Arc::new(move || waker_ctx.request_repaint());
         let screenshot = crate::shots::ShotPlan::from_env();
-        let splash = screenshot.is_none() && std::env::var_os("RUS_NO_SPLASH").is_none();
+        let splash = match &screenshot {
+            Some(plan) => plan.page == "splash",
+            None => std::env::var_os("RUS_NO_SPLASH").is_none(),
+        };
         let window = crate::window::Window::new(&data_dir, screenshot.is_some());
         let mut app = Self {
             textures: Textures::new(cache.clone()),
@@ -466,6 +469,7 @@ impl eframe::App for App {
         crate::services::poll(self);
         self.keyboard(ctx);
         if self.splash && crate::ui::shell::splash(self, ctx) {
+            crate::shots::after_frame(self, ctx);
             return;
         }
         crate::ui::shell::frame(self, ctx);

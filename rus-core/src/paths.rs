@@ -217,6 +217,23 @@ pub fn open(target: &str) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    /// The studio was renamed (Obsifox Studio -> Zhufyer Play, 0.5.2). The data
+    /// folder never carried the studio's name; it must stay where 0.4-0.5.1 put
+    /// it so instances, worlds, settings and accounts are found after updating.
+    #[test]
+    fn data_dir_name_is_stable_across_the_studio_rename() {
+        let dir = platform_data_dir().expect("a home folder in tests");
+        let name = dir.file_name().unwrap().to_string_lossy().to_string();
+        #[cfg(windows)]
+        assert_eq!(name, "RusLauncher");
+        #[cfg(target_os = "macos")]
+        assert_eq!(name, "Rus Launcher");
+        #[cfg(not(any(windows, target_os = "macos")))]
+        assert_eq!(name, "rus-launcher");
+        let lower = name.to_lowercase();
+        assert!(!lower.contains("zhufyer") && !lower.contains("obsifox"), "{lower}");
+    }
+
     #[test]
     fn dir_names_are_safe() {
         assert_eq!(safe_dir_name("My: World?"), "My- World-");

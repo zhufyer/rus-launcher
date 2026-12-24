@@ -48,7 +48,28 @@ pub const USER_AGENT: &str =
 /// The repository the launcher updates itself from.
 pub const REPOSITORY: &str = "zhufyer/rus-launcher";
 
+/// The studio that makes Rus Launcher: shown in About, the dock, Setup and the
+/// uninstall entry's Publisher. Display only: no folder, registry key, keyring
+/// service or app id is derived from it, so renaming the studio moves no data.
+pub const STUDIO: &str = "Zhufyer Play";
+
 /// Seconds since the Unix epoch, or 0 when the clock is before it.
 pub fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod brand_tests {
+    /// The studio name is display text only; the update channel (repository and
+    /// asset names) is what 0.5.0/0.5.1 look for and must not change with it.
+    #[test]
+    fn studio_rename_keeps_the_update_channel() {
+        assert_eq!(super::STUDIO, "Zhufyer Play");
+        assert_eq!(super::REPOSITORY, "zhufyer/rus-launcher");
+        assert!(super::USER_AGENT.starts_with("zhufyer/rus-launcher/"));
+        #[cfg(windows)]
+        assert_eq!(crate::updater::asset_name(), "rus-launcher-windows-x86_64.exe");
+        #[cfg(not(any(windows, target_os = "macos")))]
+        assert_eq!(crate::updater::asset_name(), "rus-launcher-linux-x86_64");
+    }
 }
