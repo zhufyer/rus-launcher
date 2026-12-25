@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["rus-core", "rus-launcher", "gate-install"]
+members = ["rus-core", "rus-p2p", "rus-launcher", "gate-install"]
 
 [workspace.package]
 version = "0.5.4"

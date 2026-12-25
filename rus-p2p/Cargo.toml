@@ -1,0 +1,27 @@
+[package]
+name = "rus-p2p"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Rus Launcher P2P: profile cards, skins and capes between players without a server."
+publish = false
+
+[features]
+default = ["net"]
+# the libp2p node; without it the crate is records, trust, cache and limits
+net = ["dep:libp2p", "dep:tokio", "dep:futures"]
+
+[dependencies]
+rus-core = { path = "../rus-core" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+ed25519-dalek.workspace = true
+libp2p = { version = "0.57", optional = true, default-features = false, features = ["tokio", "tcp", "dns", "noise", "yamux", "kad", "gossipsub", "mdns", "request-response", "cbor", "relay", "dcutr", "identify", "ping", "macros", "ed25519", "serde"] }
+tokio = { version = "1", optional = true, default-features = false, features = ["rt", "sync", "time", "macros"] }
+futures = { version = "0.3", optional = true }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }

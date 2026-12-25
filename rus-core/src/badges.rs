@@ -76,6 +76,39 @@ impl Topic {
         }
     }
 
+    /// The topic's colour on the card, the name tag and the TAB list, as
+    /// `#rrggbb`. Picked from the launcher palette (theme.rs) so the card in
+    /// the launcher and the tag in the game read as one design; the agent
+    /// maps it to the nearest of the 16 chat colours before 1.16.
+    pub fn color(self) -> &'static str {
+        match self {
+            Topic::Overworld => "#3fd68a",
+            Topic::Nether => "#ff4655",
+            Topic::End => "#b18cff",
+            Topic::Adventure => "#f6b445",
+            Topic::Husbandry => "#63a8ff",
+            Topic::Veteran => "#b3b7c0",
+        }
+    }
+
+    /// One glyph that reads at name-tag size in the game's font on every
+    /// release (all inside the Basic Multilingual Plane the 1.8.9 unicode
+    /// font covers).
+    pub fn glyph(self) -> &'static str {
+        match self {
+            Topic::Overworld => "\u{2618}",
+            Topic::Nether => "\u{2668}",
+            Topic::End => "\u{2726}",
+            Topic::Adventure => "\u{2694}",
+            Topic::Husbandry => "\u{2740}",
+            Topic::Veteran => "\u{2605}",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Topic> {
+        Topic::ALL.into_iter().find(|t| t.id() == id)
+    }
+
     /// The badge for completing the whole topic.
     pub fn badge_id(self) -> String {
         format!("topic.{}", self.id())
@@ -308,6 +341,20 @@ pub const BADGES: &[Badge] = &[
         need: Need::HardcoreDays(10),
     },
 ];
+
+/// The topic a badge id belongs to: `nether.brew` and `topic.nether` alike.
+pub fn topic_of(id: &str) -> Option<Topic> {
+    let head = id.strip_prefix("topic.").unwrap_or(id);
+    Topic::from_id(head.split('.').next().unwrap_or(""))
+}
+
+/// Title of a badge or topic badge, in English or Persian.
+pub fn title_of(id: &str, persian: bool) -> Option<String> {
+    if let Some(topic) = id.strip_prefix("topic.").and_then(Topic::from_id) {
+        return Some(topic.title(persian).to_string());
+    }
+    badge(id).map(|b| if persian { b.title_fa } else { b.title }.to_string())
+}
 
 pub fn badge(id: &str) -> Option<&'static Badge> {
     BADGES.iter().find(|b| b.id == id)
