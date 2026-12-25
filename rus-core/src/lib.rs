@@ -31,6 +31,7 @@ pub mod skins;
 pub mod startup;
 pub mod state;
 pub mod task;
+pub mod texture_check;
 pub mod updater;
 pub mod versions;
 pub mod window_frame;

@@ -6,6 +6,15 @@
 //!
 //! Everything here follows the authlib-injector specification:
 //! https://github.com/yushijinhun/authlib-injector
+//!
+//! Since 0.6 the service also speaks for other players. On an offline-mode
+//! server every player is known by their offline UUID, and the game (or the
+//! Rus agent, where the game would not ask) looks each of them up here. A
+//! [`Directory`] (the P2P cache) answers for anyone it has a checked record
+//! of, with the same signed `textures` property the local player gets, so the
+//! game treats a peer's skin and cape exactly like its own. The `/rus/` routes
+//! are for the Rus agent inside the game: card and badge lookups for name
+//! tags and the TAB list, and the list of players it can see.
 
 use std::io::{BufRead, BufReader, Cursor, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -39,6 +48,52 @@ pub struct Profile {
     pub name: String,
     pub uuid: String,
     pub skin: Option<Skin>,
+    /// The local player's own cape, a 64×32 PNG.
+    pub cape: Option<Vec<u8>>,
+}
+
+/// What a [`Directory`] knows about another player.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Peer {
+    pub name: String,
+    /// SHA-256 of a checked skin PNG the directory can hand out, and its
+    /// model ("slim" or "default").
+    pub skin: Option<(String, String)>,
+    /// SHA-256 of a checked cape PNG.
+    pub cape: Option<String>,
+}
+
+/// Someone the agent saw in the game: in the TAB list or nearby.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seen {
+    pub uuid: String,
+    pub name: String,
+}
+
+/// Where the service finds players other than the local one. The P2P cache
+/// implements it in the launcher; the core only reads through it, so the
+/// service never waits on the network while the game waits on the service.
+pub trait Directory: Send + Sync {
+    /// The peer known by this plain (undashed, lowercase) UUID.
+    fn peer(&self, uuid: &str) -> Option<Peer>;
+    /// A checked PNG by its SHA-256.
+    fn texture(&self, sha256: &str) -> Option<Vec<u8>>;
+    /// The card JSON the agent draws for this UUID (see docs/P2P.md).
+    fn card(&self, uuid: &str) -> Option<String>;
+    /// The players the agent can see on `server` right now, so the network
+    /// can go and look for the ones it does not know yet.
+    fn seen(&self, server: &str, players: Vec<Seen>);
+    /// Settings the agent asks for once: whether name tags and the TAB list
+    /// are decorated, and how.
+    fn agent_config(&self) -> String {
+        "{}".into()
+    }
+}
+
+/// An undashed lowercase UUID, or `None` when the text is not one.
+pub fn plain_uuid(text: &str) -> Option<String> {
+    let plain: String = text.chars().filter(|c| *c != '-').collect::<String>().to_ascii_lowercase();
+    (plain.len() == 32 && plain.bytes().all(|b| b.is_ascii_hexdigit())).then_some(plain)
 }
 
 /// A skin kept ready to serve: re-saved so nothing but the bitmap survives,
@@ -52,6 +107,8 @@ struct Texture {
 struct Shared {
     profile: Profile,
     texture: Option<Texture>,
+    cape: Option<crate::texture_check::Clean>,
+    directory: Option<Arc<dyn Directory>>,
     key: RsaPrivateKey,
     public_pem: String,
     token: String,
@@ -76,6 +133,8 @@ impl Server {
         let mut state = Shared {
             profile,
             texture: None,
+            cape: None,
+            directory: None,
             key,
             public_pem,
             token: stamp("token"),
@@ -84,6 +143,9 @@ impl Server {
         };
         if let Some(skin) = state.profile.skin.clone() {
             state.texture = texture(&skin.bytes, &skin.model);
+        }
+        if let Some(cape) = state.profile.cape.clone() {
+            state.cape = crate::texture_check::check(&cape, crate::texture_check::Kind::Cape).ok();
         }
         let shared = Arc::new(Mutex::new(state));
         let metadata = {
@@ -150,6 +212,22 @@ impl Server {
         if let Ok(mut guard) = self.shared.lock() {
             guard.profile.skin = skin.clone();
             guard.texture = skin.and_then(|skin| texture(&skin.bytes, &skin.model));
+        }
+    }
+
+    /// The local player's cape; `None` takes it off.
+    pub fn set_cape(&self, cape: Option<Vec<u8>>) {
+        if let Ok(mut guard) = self.shared.lock() {
+            guard.cape =
+                cape.as_deref().and_then(|png| crate::texture_check::check(png, crate::texture_check::Kind::Cape).ok());
+            guard.profile.cape = cape;
+        }
+    }
+
+    /// Lets the service answer for other players from `directory`.
+    pub fn set_directory(&self, directory: Option<Arc<dyn Directory>>) {
+        if let Ok(mut guard) = self.shared.lock() {
+            guard.directory = directory;
         }
     }
 
@@ -263,36 +341,96 @@ fn sign(state: &Shared, value: &str) -> Option<String> {
 }
 
 fn profile_value(state: &Shared, properties: bool) -> Value {
-    let mut list = Vec::new();
+    let mut textures = serde_json::Map::new();
     if properties {
         if let Some(texture) = &state.texture {
-            let mut skin = json!({
-                "url": format!("http://127.0.0.1:{}/textures/{}", state.port, texture.hash)
-            });
-            if texture.model == "slim" {
-                skin["metadata"] = json!({ "model": "slim" });
-            }
-            let textures = json!({
-                "timestamp": now_ms(),
-                "profileId": state.profile.uuid,
-                "profileName": state.profile.name,
-                "textures": { "SKIN": skin }
-            });
-            let value = BASE64.encode(textures.to_string().as_bytes());
-            if let Some(signature) = sign(state, &value) {
-                list.push(json!({
-                    "name": "textures",
-                    "value": value,
-                    "signature": signature
-                }));
-            }
+            textures.insert("SKIN".into(), texture_entry(state.port, &texture.hash, &texture.model));
+        }
+        if let Some(cape) = &state.cape {
+            textures.insert("CAPE".into(), texture_entry(state.port, &cape.sha256, ""));
         }
     }
-    json!({
-        "id": state.profile.uuid,
-        "name": state.profile.name,
-        "properties": list
-    })
+    signed_profile(state, &state.profile.uuid, &state.profile.name, textures, properties)
+}
+
+fn texture_entry(port: u16, hash: &str, model: &str) -> Value {
+    let mut entry = json!({ "url": format!("http://127.0.0.1:{port}/textures/{hash}") });
+    if model == "slim" {
+        entry["metadata"] = json!({ "model": "slim" });
+    }
+    entry
+}
+
+/// A profile answer with a signed `textures` property when there is
+/// anything to wear. authlib refuses unsigned textures from a server it
+/// was told to trust, on every version, so peers get signed ones too.
+fn signed_profile(
+    state: &Shared,
+    uuid: &str,
+    name: &str,
+    textures: serde_json::Map<String, Value>,
+    properties: bool,
+) -> Value {
+    let mut list = Vec::new();
+    if properties && !textures.is_empty() {
+        let payload = json!({
+            "timestamp": now_ms(),
+            "profileId": uuid,
+            "profileName": name,
+            "textures": Value::Object(textures)
+        });
+        let value = BASE64.encode(payload.to_string().as_bytes());
+        if let Some(signature) = sign(state, &value) {
+            list.push(json!({ "name": "textures", "value": value, "signature": signature }));
+        }
+    }
+    json!({ "id": uuid, "name": name, "properties": list })
+}
+
+/// Another player's profile, from the directory. `None`: nobody known.
+fn peer_value(state: &Shared, uuid: &str) -> Option<Value> {
+    let peer = state.directory.as_ref()?.peer(uuid)?;
+    let mut textures = serde_json::Map::new();
+    if let Some((hash, model)) = peer.skin.as_ref().filter(|(hash, _)| crate::texture_check::is_sha256(hash)) {
+        textures.insert("SKIN".into(), texture_entry(state.port, hash, model));
+    }
+    if let Some(hash) = peer.cape.as_ref().filter(|hash| crate::texture_check::is_sha256(hash)) {
+        textures.insert("CAPE".into(), texture_entry(state.port, hash, ""));
+    }
+    Some(signed_profile(state, uuid, &peer.name, textures, true))
+}
+
+/// The bytes behind `/textures/{hash}`: the local skin or cape, or a
+/// checked PNG from the directory whose hash still matches its name.
+fn texture_bytes(state: &Shared, hash: &str) -> Option<Vec<u8>> {
+    if let Some(texture) = state.texture.as_ref().filter(|t| t.hash == hash) {
+        return Some(texture.png.clone());
+    }
+    if let Some(cape) = state.cape.as_ref().filter(|c| c.sha256 == hash) {
+        return Some(cape.png.clone());
+    }
+    if !crate::texture_check::is_sha256(hash) {
+        return None;
+    }
+    let bytes = state.directory.as_ref()?.texture(hash)?;
+    (crate::texture_check::sha256_hex(&bytes) == hash).then_some(bytes)
+}
+
+/// The body of `POST /rus/seen`: `{"server": "...", "players": [{"id", "name"}]}`.
+fn parse_seen(body: &[u8]) -> Option<(String, Vec<Seen>)> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let server = value["server"].as_str().unwrap_or("").chars().take(255).collect();
+    let players = value["players"]
+        .as_array()?
+        .iter()
+        .take(500)
+        .filter_map(|p| {
+            let uuid = plain_uuid(p["id"].as_str()?)?;
+            let name: String = p["name"].as_str().unwrap_or("").chars().take(16).collect();
+            Some(Seen { uuid, name })
+        })
+        .collect();
+    Some((server, players))
 }
 
 fn auth_value(state: &Shared) -> String {
@@ -353,9 +491,14 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<Shared>>) {
             length = value.trim().parse().unwrap_or(0);
         }
     }
-    if length > 0 {
-        let mut body = vec![0u8; length];
-        let _ = reader.read_exact(&mut body);
+    // nothing we take is anywhere near this; a bigger body is not ours
+    if length > 256 * 1024 {
+        reply(stream, 413, "Payload Too Large", "text/plain", b"");
+        return;
+    }
+    let mut body = vec![0u8; length];
+    if length > 0 && reader.read_exact(&mut body).is_err() {
+        return;
     }
 
     let (path, query) = match target.split_once('?') {
@@ -366,6 +509,8 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<Shared>>) {
     let Ok(state) = shared.lock() else {
         return;
     };
+    // the directory is called outside the lock below where it may be slow
+    let directory = state.directory.clone();
 
     match (method.as_str(), path.as_str()) {
         ("GET", "") => reply(stream, 200, "OK", "application/json; charset=utf-8", metadata_json(&state).as_bytes()),
@@ -395,20 +540,52 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<Shared>>) {
         _ if method == "GET" && path.starts_with("/sessionserver/session/minecraft/profile/") => {
             // the game asks with unsigned=true by default, but a signature
             // never hurt anyone, so we always send one
-            reply(
-                stream,
-                200,
-                "OK",
-                "application/json; charset=utf-8",
-                profile_value(&state, true).to_string().as_bytes(),
-            )
-        }
-        _ if method == "GET" && path.starts_with("/textures/") => match &state.texture {
-            Some(texture) if path.trim_start_matches("/textures/") == texture.hash => {
-                reply(stream, 200, "OK", "image/png", &texture.png)
+            let asked = plain_uuid(path.trim_start_matches("/sessionserver/session/minecraft/profile/"));
+            let local = plain_uuid(&state.profile.uuid);
+            let value = match asked {
+                Some(uuid) if Some(&uuid) == local.as_ref() => Some(profile_value(&state, true)),
+                Some(uuid) => peer_value(&state, &uuid),
+                None => None,
+            };
+            match value {
+                Some(value) => {
+                    reply(stream, 200, "OK", "application/json; charset=utf-8", value.to_string().as_bytes())
+                }
+                // the specification's answer for "no such profile"
+                None => reply(stream, 204, "No Content", "application/json", b""),
             }
-            _ => not_found(stream),
-        },
+        }
+        _ if method == "GET" && path.starts_with("/textures/") => {
+            match texture_bytes(&state, path.trim_start_matches("/textures/")) {
+                Some(png) => reply(stream, 200, "OK", "image/png", &png),
+                None => not_found(stream),
+            }
+        }
+        ("GET", "/rus/agent") => {
+            drop(state);
+            let config = directory.as_ref().map(|d| d.agent_config()).unwrap_or_else(|| "{}".into());
+            reply(stream, 200, "OK", "application/json; charset=utf-8", config.as_bytes())
+        }
+        _ if method == "GET" && path.starts_with("/rus/card/") => {
+            drop(state);
+            let card =
+                plain_uuid(path.trim_start_matches("/rus/card/")).and_then(|uuid| directory.as_ref()?.card(&uuid));
+            match card {
+                Some(card) => reply(stream, 200, "OK", "application/json; charset=utf-8", card.as_bytes()),
+                None => reply(stream, 204, "No Content", "application/json", b""),
+            }
+        }
+        ("POST", "/rus/seen") => {
+            drop(state);
+            match (parse_seen(&body), directory.as_ref()) {
+                (Some((server, players)), Some(directory)) => {
+                    directory.seen(&server, players);
+                    reply(stream, 204, "No Content", "application/json", b"")
+                }
+                (None, _) => reply(stream, 400, "Bad Request", "application/json", b""),
+                (_, None) => reply(stream, 204, "No Content", "application/json", b""),
+            }
+        }
         _ => not_found(stream),
     }
     drop(query);
@@ -433,5 +610,94 @@ mod tests {
         image::RgbaImage::new(10, 10).write_to(&mut Cursor::new(&mut odd), image::ImageFormat::Png).unwrap();
         assert!(texture(&odd, "default").is_none());
         assert!(texture(b"nope", "default").is_none());
+    }
+
+    struct Mock {
+        png: Vec<u8>,
+        hash: String,
+        seen: Mutex<Vec<(String, Vec<Seen>)>>,
+    }
+
+    impl Directory for Mock {
+        fn peer(&self, uuid: &str) -> Option<Peer> {
+            (uuid == "0123456789abcdef0123456789abcdef").then(|| Peer {
+                name: "Friend".into(),
+                skin: Some((self.hash.clone(), "slim".into())),
+                cape: Some("../../etc/passwd".into()),
+            })
+        }
+        fn texture(&self, sha256: &str) -> Option<Vec<u8>> {
+            (sha256 == self.hash).then(|| self.png.clone())
+        }
+        fn card(&self, uuid: &str) -> Option<String> {
+            (uuid == "0123456789abcdef0123456789abcdef").then(|| r#"{"badge":"nether"}"#.into())
+        }
+        fn seen(&self, server: &str, players: Vec<Seen>) {
+            self.seen.lock().unwrap().push((server.into(), players));
+        }
+    }
+
+    fn call(port: u16, method: &str, path: &str, body: &str) -> (u16, Vec<u8>) {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let request = format!("{method} {path} HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut out = Vec::new();
+        stream.read_to_end(&mut out).unwrap();
+        let split = out.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8_lossy(&out[..split]).to_string();
+        let code = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+        (code, out[split + 4..].to_vec())
+    }
+
+    #[test]
+    fn serves_peers_from_the_directory() {
+        let dir = std::env::temp_dir().join(format!("rus-skin-dir-{}", std::process::id()));
+        let profile = Profile { name: "Me".into(), uuid: offline_uuid("Me"), skin: None, cape: None };
+        let server = Server::start(&dir, profile).unwrap();
+        let mut png = Vec::new();
+        image::RgbaImage::new(64, 64).write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let clean = crate::texture_check::check(&png, crate::texture_check::Kind::Skin).unwrap();
+        let mock = Arc::new(Mock { png: clean.png.clone(), hash: clean.sha256.clone(), seen: Mutex::new(Vec::new()) });
+        server.set_directory(Some(mock.clone()));
+        let port = server.port();
+
+        let (code, body) =
+            call(port, "GET", "/sessionserver/session/minecraft/profile/01234567-89ab-cdef-0123-456789abcdef", "");
+        assert_eq!(code, 200);
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["name"], "Friend");
+        let packed = value["properties"][0]["value"].as_str().unwrap();
+        assert!(value["properties"][0]["signature"].as_str().is_some());
+        let textures: Value = serde_json::from_slice(&BASE64.decode(packed).unwrap()).unwrap();
+        assert_eq!(textures["textures"]["SKIN"]["metadata"]["model"], "slim");
+        // a cape name that is not a hash never reaches a URL
+        assert!(textures["textures"].get("CAPE").is_none());
+
+        let (code, bytes) = call(port, "GET", &format!("/textures/{}", clean.sha256), "");
+        assert_eq!((code, bytes), (200, clean.png.clone()));
+        assert_eq!(call(port, "GET", "/textures/../../secret", "").0, 404);
+        assert_eq!(
+            call(port, "GET", "/sessionserver/session/minecraft/profile/ffffffffffffffffffffffffffffffff", "").0,
+            204
+        );
+        assert_eq!(
+            call(port, "GET", "/rus/card/0123456789abcdef0123456789abcdef", "").1,
+            br#"{"badge":"nether"}"#.to_vec()
+        );
+
+        let seen = r#"{"server":"play.example.org:25565","players":[{"id":"0123456789abcdef0123456789abcdef","name":"Friend"},{"id":"bad"}]}"#;
+        assert_eq!(call(port, "POST", "/rus/seen", seen).0, 204);
+        let got = mock.seen.lock().unwrap().clone();
+        assert_eq!(got[0].0, "play.example.org:25565");
+        assert_eq!(got[0].1.len(), 1);
+        assert_eq!(call(port, "POST", "/rus/seen", "nope").0, 400);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn uuids_are_normalised() {
+        assert_eq!(plain_uuid("B50AD385-829D-3141-A216-7E7D7539BA7F").unwrap(), "b50ad385829d3141a2167e7d7539ba7f");
+        assert!(plain_uuid("b50ad385").is_none());
+        assert!(plain_uuid("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz").is_none());
     }
 }

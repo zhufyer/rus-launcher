@@ -270,7 +270,7 @@ impl Services {
                 None => {
                     self.skin_server = rus_core::skin::Server::start(
                         data_dir,
-                        rus_core::skin::Profile { name, uuid, skin: Some(worn) },
+                        rus_core::skin::Profile { name, uuid, skin: Some(worn), cape: None },
                     );
                 }
             }
