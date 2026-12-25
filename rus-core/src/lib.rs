@@ -10,12 +10,14 @@
 //! the UI thread only ever polls.
 
 pub mod accounts;
+pub mod advancements;
 pub mod cache;
 pub mod content;
 pub mod error;
 pub mod hash;
 pub mod horizon;
 pub mod http;
+pub mod identity;
 pub mod instance;
 pub mod java;
 pub mod launch;
