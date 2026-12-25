@@ -11,6 +11,7 @@
 
 pub mod accounts;
 pub mod advancements;
+pub mod badges;
 pub mod cache;
 pub mod content;
 pub mod error;
@@ -20,6 +21,7 @@ pub mod http;
 pub mod identity;
 pub mod instance;
 pub mod java;
+pub mod journal;
 pub mod launch;
 pub mod loaders;
 pub mod modrinth;
