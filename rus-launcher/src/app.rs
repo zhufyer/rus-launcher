@@ -26,6 +26,7 @@ use crate::ui::toasts::Toasts;
 pub enum SettingsSection {
     Accounts,
     Skin,
+    Cosmetics,
     Game,
     Java,
     Launcher,
@@ -34,9 +35,10 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 7] = [
+    pub const ALL: [SettingsSection; 8] = [
         SettingsSection::Accounts,
         SettingsSection::Skin,
+        SettingsSection::Cosmetics,
         SettingsSection::Game,
         SettingsSection::Java,
         SettingsSection::Launcher,
@@ -47,6 +49,7 @@ impl SettingsSection {
         match self {
             SettingsSection::Accounts => "Accounts",
             SettingsSection::Skin => "Skin",
+            SettingsSection::Cosmetics => "Cosmetics",
             SettingsSection::Game => "Game",
             SettingsSection::Java => "Java",
             SettingsSection::Launcher => "Launcher",
@@ -173,10 +176,24 @@ pub const BROWSE_TYPES: [(&str, &str); 4] =
 pub struct SettingsUi {
     pub nickname: String,
     pub local_path: String,
+    /// The cape PNG path typed under Settings > Skin.
+    pub cape_path: String,
     pub back: bool,
+    /// The Cosmetics preview is turned around.
+    pub cosmetics_back: bool,
     pub game_root: String,
     pub jvm_args: String,
     pub java_list: Option<Vec<rus_core::java::Runtime>>,
+    /// Settings > Cosmetics > My own: the typed path, the slot it goes to
+    /// (0 skin, 1 cape, 2 card), the last message, the look as saved on disk
+    /// (read once, then after each change) and a counter for preview textures.
+    pub own_path: String,
+    pub own_slot: usize,
+    pub own_status: Option<(String, crate::widgets::Tone)>,
+    pub own_look: Option<rus_core::share::Look>,
+    pub own_rev: u32,
+    /// Screenshot mode: keep "My own" in view.
+    pub own_scroll: bool,
 }
 
 pub struct App {
@@ -213,6 +230,9 @@ pub struct App {
     pub screenshot: Option<crate::shots::ShotPlan>,
     pub frame: u64,
     pub window: crate::window::Window,
+    /// Own skin/cape/card sharing (rus-core share.rs): reads one local file every
+    /// 2 s; the DHT runs only while a game reports another Rus player on its server.
+    pub share: rus_core::share::Service,
 }
 
 impl App {
@@ -238,6 +258,7 @@ impl App {
         let held = screenshot.as_ref().is_some_and(|plan| plan.page == "splash");
         let boot = gate.then(|| crate::boot::Boot::new(&cc.egui_ctx, held));
         let window = crate::window::Window::new(&data_dir, screenshot.is_some() && !gate, gate);
+        let share = rus_core::share::Service::start(data_dir.clone());
         let mut app = Self {
             textures: Textures::new(cache.clone()),
             modrinth: Modrinth::new(cache.clone()),
@@ -271,9 +292,11 @@ impl App {
             screenshot,
             frame: 0,
             window,
+            share,
         };
         app.settings_ui.nickname = app.state.settings.skin.nickname.clone();
         app.settings_ui.local_path = app.state.settings.skin.local_path.clone();
+        app.settings_ui.cape_path = app.state.settings.skin.cape_path.clone();
         app.settings_ui.game_root = app.state.settings.game_root.clone();
         app.settings_ui.jvm_args = app.state.settings.jvm_args.clone();
         if app.state.migrated_from.is_some() {
@@ -454,11 +477,9 @@ impl App {
 
 impl eframe::App for App {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        if self.boot.is_some() {
-            // the brand kit's ink, so nothing around the startup window flashes another shade
-            return egui::Rgba::from(crate::ui::STUDIO_INK).to_array();
-        }
-        [0.0235, 0.0275, 0.035, 1.0]
+        // the darkest surface, so nothing around the startup window or a
+        // resize flashes another shade
+        egui::Rgba::from(crate::theme::BG_0).to_array()
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

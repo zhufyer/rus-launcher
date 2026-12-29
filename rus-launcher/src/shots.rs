@@ -2,9 +2,10 @@
 //! session (Xvfb). Nothing here runs unless `RUS_SHOT` is set:
 //!
 //! * `RUS_SHOT=/path/out.png` – where to write the picture, then exit
-//! * `RUS_SHOT_PAGE=home | splash | library | library-list | browse | settings-<section> | instance-<n>-<tab>`
+//! * `RUS_SHOT_PAGE=home | splash | library | library-list | browse | cosmetics | cosmetics-own | settings-<section> | instance-<n>-<tab>`
 //! * `RUS_SHOT_MODAL=new | new-horizon | edit | horizon-sign-in | palette | profile |
-//!   add-account | add-account-2fa | add-account-wrong | add-account-tlauncher | add-account-offline`
+//!   add-account | add-account-2fa | add-account-wrong | add-account-network | add-account-tlauncher |
+//!   add-account-offline | add-account-microsoft | add-account-microsoft-code | add-account-horizon`
 //! * `RUS_SHOT_WAIT=seconds` – how long to let pictures and searches settle (default 6)
 
 use std::sync::Arc;
@@ -46,6 +47,35 @@ impl ShotPlan {
                 app.state.settings.library_view = rus_core::settings::LibraryView::List;
             }
             "browse" => app.page = Page::Browse,
+            // Settings > Cosmetics with something picked; cosmetics-own scrolls to "My own"
+            // with a sample own look (shown from memory, nothing is written to disk)
+            "cosmetics" | "cosmetics-own" => {
+                app.page = Page::Settings(SettingsSection::Cosmetics);
+                let catalog = rus_core::cosmetics::catalog();
+                let first = |items: &[rus_core::cosmetics::Item]| items.first().map_or(0, |i| i.id);
+                app.state.settings.cosmetics = rus_core::cosmetics::Choice {
+                    skin: first(&catalog.skins),
+                    cape: first(&catalog.capes),
+                    card: catalog.cards.get(2).map_or(0, |i| i.id),
+                    color: 3,
+                    enabled: true,
+                };
+                app.settings_ui.cosmetics_back = true;
+                if page == "cosmetics-own" {
+                    let png = |items: &[rus_core::cosmetics::Item], i: usize| items.get(i).map(|item| item.png.clone());
+                    app.settings_ui.own_look = Some(rus_core::share::Look {
+                        skin: png(&catalog.skins, 1),
+                        slim: false,
+                        cape: png(&catalog.capes, 2),
+                        card: png(&catalog.cards, 1).and_then(|p| rus_core::share::prepare_card(&p).ok()),
+                    });
+                    app.settings_ui.own_status = Some((
+                        "Card ready. It is used from the next game you start.".into(),
+                        crate::widgets::Tone::Success,
+                    ));
+                    app.settings_ui.own_scroll = true;
+                }
+            }
             p if p.starts_with("settings-") => {
                 let section = match &p[9..] {
                     "game" => SettingsSection::Game,
@@ -54,6 +84,7 @@ impl ShotPlan {
                     "horizon" => SettingsSection::Horizon,
                     "about" => SettingsSection::About,
                     "skin" => SettingsSection::Skin,
+                    "cosmetics" => SettingsSection::Cosmetics,
                     _ => SettingsSection::Accounts,
                 };
                 app.page = Page::Settings(section);
@@ -115,6 +146,37 @@ impl ShotPlan {
                 app.modal = Some(Modal::AddAccount(form));
             }
             "add-account-offline" => app.modal = Some(Modal::AddAccount(AddAccountState::new(AccountKind::Offline))),
+            "add-account-network" => {
+                let mut form = AddAccountState::new(AccountKind::ElyBy);
+                form.login = "steve@example.com".into();
+                form.password = "password".into();
+                form.apply_error(&rus_core::yggdrasil::AuthError::Network("timed out".into()));
+                app.modal = Some(Modal::AddAccount(form));
+            }
+            "add-account-microsoft" => {
+                app.modal = Some(Modal::AddAccount(AddAccountState::new(AccountKind::Microsoft)))
+            }
+            "add-account-microsoft-code" => {
+                // what the window shows while Microsoft waits for the code;
+                // nothing is sent anywhere
+                app.state.settings.ms_client_id = "screenshot-preview".into();
+                if let Ok(mut code) = app.services.accounts.ms_code.lock() {
+                    *code = Some(rus_core::microsoft::DeviceCode {
+                        device_code: String::new(),
+                        user_code: "RUS4-2DQX".into(),
+                        verification_uri: rus_core::microsoft::LINK_URL.into(),
+                        expires_in: 900,
+                        interval: 5,
+                        message: String::new(),
+                    });
+                }
+                app.services.accounts.sign_in.start(None, |p| loop {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    p.check()?;
+                });
+                app.modal = Some(Modal::AddAccount(AddAccountState::new(AccountKind::Microsoft)));
+            }
+            "add-account-horizon" => app.modal = Some(Modal::AddAccount(AddAccountState::new(AccountKind::Horizon))),
             "profile" => app.popover = Some(crate::ui::shell::Popover::Profile),
             "palette" => app.palette = Some(crate::ui::palette::Palette::new(0.0)),
             _ => {}

@@ -1,14 +1,16 @@
 //! The account side of the launcher: signing in and out, switching, checking
-//! a saved Ely.by sign-in, and the skin each account wears. The protocol and
-//! the token store live in `rus_core::accounts`; this is the glue to the UI.
+//! a saved Ely.by or Microsoft sign-in, and the skin and cape each account
+//! wears. The protocols and the token store live in `rus_core::accounts`,
+//! `rus_core::yggdrasil` and `rus_core::microsoft`; this is the glue to the UI.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use rus_core::accounts::{self, Account, AccountKind, Checked, TokenStore};
+use rus_core::microsoft::{self, DeviceCode, Microsoft, Poll};
 use rus_core::skins::FoundSkin;
 use rus_core::task::{Job, Progress, Slot};
-use rus_core::yggdrasil::{AuthError, Client};
+use rus_core::yggdrasil::{AuthError, Client, Http};
 
 use crate::app::App;
 use crate::ui::modals::{AddAccountState, Modal};
@@ -16,8 +18,10 @@ use crate::widgets::Tone;
 
 pub struct AccountServices {
     pub tokens: Arc<dyn TokenStore>,
-    /// The Ely.by sign-in from the Add account window.
+    /// The Ely.by or Microsoft sign-in from the Add account window.
     pub sign_in: Slot<Result<Account, AuthError>>,
+    /// The code Microsoft handed out, while its sign-in waits for the player.
+    pub ms_code: Arc<Mutex<Option<DeviceCode>>>,
     /// A saved Ely.by sign-in being validated or refreshed.
     pub check: Slot<(String, Result<Checked, AuthError>)>,
     pub sign_out: Slot<Option<String>>,
@@ -33,6 +37,7 @@ impl AccountServices {
         Self {
             tokens,
             sign_in: Slot::default(),
+            ms_code: Arc::new(Mutex::new(None)),
             check: Slot::default(),
             sign_out: Slot::default(),
             skin: Slot::default(),
@@ -44,13 +49,24 @@ impl AccountServices {
     pub fn checking(&self) -> bool {
         self.check.busy()
     }
+
+    /// The Microsoft code being shown, if a sign-in is waiting for one.
+    pub fn device_code(&self) -> Option<DeviceCode> {
+        self.ms_code.lock().ok().and_then(|code| code.clone())
+    }
+}
+
+/// The client ID Microsoft sign-in runs with, or `None`: not available.
+pub fn ms_client_id(app: &App) -> Option<String> {
+    microsoft::client_id(&app.state.settings.ms_client_id)
 }
 
 fn look_up(kind: AccountKind, name: &str) -> rus_core::Result<Option<FoundSkin>> {
     let source = match kind {
         AccountKind::ElyBy => rus_core::settings::SkinSource::ElyBy,
         AccountKind::TLauncher => rus_core::settings::SkinSource::TLauncher,
-        AccountKind::Offline => return Ok(None),
+        AccountKind::Microsoft => rus_core::settings::SkinSource::Microsoft,
+        AccountKind::Offline | AccountKind::Horizon => return Ok(None),
     };
     rus_core::skins::look_up(source, name)
 }
@@ -68,22 +84,25 @@ pub fn apply(app: &mut App) {
     for key in ["skin:face", "skin:front", "skin:back"] {
         app.textures.forget(key);
     }
+    let (state, data_dir) = (app.state.clone(), app.data_dir.clone());
+    app.services.skin = None;
+    app.services.cape = None;
+    app.services.cape_status = (String::new(), Tone::Info);
+    if let Some(server) = app.services.skin_server.as_ref() {
+        server.set_skin(None);
+        server.set_cape(None);
+        server.set_profile(&account.name, &account.uuid);
+    }
+    if account.kind.local_textures() {
+        // the cape picked under Settings > Skin; a TLauncher account falls
+        // back to its TLauncher cape when the lookup finds one
+        app.services.restore_cape(&state, &data_dir, account.kind == AccountKind::Offline);
+    }
     match account.kind {
-        AccountKind::Offline => {
-            app.services.skin = None;
-            if let Some(server) = app.services.skin_server.as_ref() {
-                server.set_skin(None);
-                server.set_profile(&account.name, &account.uuid);
-            }
-            let (state, data_dir) = (app.state.clone(), app.data_dir.clone());
+        AccountKind::Offline | AccountKind::Horizon => {
             app.services.restore_skin(&state, &data_dir);
         }
         kind => {
-            app.services.skin = None;
-            if let Some(server) = app.services.skin_server.as_ref() {
-                server.set_skin(None);
-                server.set_profile(&account.name, &account.uuid);
-            }
             app.services.skin_status = (format!("Looking up the {} skin…", kind.label()), Tone::Info);
             let (id, name) = (account.id.clone(), account.name.clone());
             app.services.accounts.skin.start(Some(app.waker()), move |_| {
@@ -95,24 +114,34 @@ pub fn apply(app: &mut App) {
                 };
                 Ok((id, found))
             });
-            let data_dir = app.data_dir.clone();
-            app.services.ensure_injector(&data_dir);
-            if kind == AccountKind::ElyBy {
+            // Microsoft accounts need no injector: the game talks to Mojang
+            if kind != AccountKind::Microsoft {
+                app.services.ensure_injector(&data_dir);
+            }
+            if kind.signs_in() {
                 check(app);
             }
         }
     }
 }
 
-/// Validates (and refreshes) the active Ely.by sign-in in the background.
+/// Validates (and refreshes) the active Ely.by or Microsoft sign-in in the
+/// background.
 pub fn check(app: &mut App) {
     let account = active(app);
-    if account.kind != AccountKind::ElyBy || app.services.accounts.check.busy() {
+    if !account.kind.signs_in() || app.services.accounts.check.busy() {
         return;
     }
     let tokens = app.services.accounts.tokens.clone();
+    let client_id = ms_client_id(app);
     app.services.accounts.check.start(Some(app.waker()), move |_| {
-        let result = accounts::check(&Client::ely(), tokens.as_ref(), &account);
+        let result = match account.kind {
+            AccountKind::Microsoft => {
+                let ms = client_id.map(|id| Microsoft::new(&id, Http));
+                accounts::ms_check(ms.as_ref(), tokens.as_ref(), &account, rus_core::now())
+            }
+            _ => accounts::check(&Client::ely(), tokens.as_ref(), &account),
+        };
         Ok((account.id.clone(), result))
     });
 }
@@ -167,7 +196,73 @@ pub fn start_sign_in(app: &mut App, login: String, password: String, totp: Optio
     });
 }
 
-/// Removes an account; an Ely.by one is signed out first.
+/// Starts the Microsoft device-code sign-in: the code shows in the Add
+/// account window ([`AccountServices::device_code`]) and the result arrives
+/// in [`poll`] like Ely.by's.
+pub fn start_ms_sign_in(app: &mut App) {
+    if app.services.accounts.sign_in.busy() {
+        return;
+    }
+    let Some(client_id) = ms_client_id(app) else { return };
+    let tokens = app.services.accounts.tokens.clone();
+    let list = app.state.accounts.clone();
+    let shown = app.services.accounts.ms_code.clone();
+    if let Ok(mut code) = shown.lock() {
+        *code = None;
+    }
+    let waker = app.waker();
+    app.services.accounts.sign_in.start(Some(app.waker()), move |p| {
+        let ms = Microsoft::new(&client_id, Http);
+        let code = match ms.device_code() {
+            Ok(code) => code,
+            Err(error) => return Ok(Err(error)),
+        };
+        if let Ok(mut slot) = shown.lock() {
+            *slot = Some(code.clone());
+        }
+        waker();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(code.expires_in);
+        let mut interval = code.interval;
+        let outcome = loop {
+            // sleep in small steps so Cancel answers at once
+            for _ in 0..interval * 4 {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                p.check()?;
+            }
+            if std::time::Instant::now() > deadline {
+                break Err(AuthError::Server {
+                    status: 0,
+                    message: "The code expired before it was entered. Start again.".into(),
+                });
+            }
+            match ms.poll(&code) {
+                Ok(Poll::Pending) => {}
+                Ok(Poll::SlowDown) => interval += 5,
+                Ok(Poll::Done(tokens_ms)) => {
+                    p.set_stage("Signing in to Xbox and Minecraft", 0);
+                    break accounts::ms_sign_in(&ms, tokens.as_ref(), &list, &tokens_ms);
+                }
+                // a dropped connection while waiting: keep waiting
+                Err(AuthError::Network(_)) => {}
+                Err(error) => break Err(error),
+            }
+        };
+        if let Ok(mut slot) = shown.lock() {
+            *slot = None;
+        }
+        Ok(outcome)
+    });
+}
+
+/// Stops a Microsoft or Ely.by sign-in that is under way.
+pub fn cancel_sign_in(app: &mut App) {
+    app.services.accounts.sign_in.cancel();
+    if let Ok(mut code) = app.services.accounts.ms_code.lock() {
+        *code = None;
+    }
+}
+
+/// Removes an account; an Ely.by or Microsoft one is signed out first.
 pub fn remove(app: &mut App, id: &str) {
     let Some(account) = app.state.accounts.remove(id) else { return };
     app.services.accounts.avatars.remove(id);
@@ -195,7 +290,7 @@ pub fn avatar(app: &mut App, account: &Account) -> Option<FoundSkin> {
             return Some(skin);
         }
     }
-    if account.kind == AccountKind::Offline {
+    if matches!(account.kind, AccountKind::Offline | AccountKind::Horizon) {
         return app.services.accounts.avatars.get(&account.id).cloned().flatten();
     }
     if let Some(found) = app.services.accounts.avatars.get(&account.id) {
@@ -224,6 +319,7 @@ pub fn poll(app: &mut App) {
         match result {
             Ok(Ok(account)) => {
                 let name = account.name.clone();
+                let kind = account.kind;
                 app.services.accounts.avatars.remove(&account.id);
                 app.textures.forget(&format!("avatar:{}", account.id));
                 app.state.accounts.add(account);
@@ -232,17 +328,15 @@ pub fn poll(app: &mut App) {
                 if matches!(app.modal, Some(Modal::AddAccount(_))) {
                     app.modal = None;
                 }
-                app.toast(&format!("Signed in as {name}"), "Ely.by skins and Ely.by servers work in every instance.");
+                let text = match kind {
+                    AccountKind::Microsoft => "Your Minecraft skin and cape, and every online-mode server.",
+                    _ => "Ely.by skins and Ely.by servers work in every instance.",
+                };
+                app.toast(&format!("Signed in as {name}"), text);
             }
-            Ok(Err(error)) => set_form(app, |form| {
-                if error == AuthError::TwoFactorRequired {
-                    form.need_totp = true;
-                }
-                if matches!(error, AuthError::WrongTwoFactor | AuthError::WrongCredentials) {
-                    form.password_error = true;
-                }
-                form.error = Some(error.to_string());
-            }),
+            Ok(Err(error)) => set_form(app, |form| form.apply_error(&error)),
+            // Cancel: the window is already closed or shows the form again
+            Err(rus_core::Error::Cancelled) => {}
             Err(error) => set_form(app, |form| form.error = Some(error.to_string())),
         }
     }
@@ -267,13 +361,18 @@ pub fn poll(app: &mut App) {
                 }
             }
             Err(AuthError::Expired) => {
-                let name = app.state.accounts.get(&id).map(|a| a.name.clone()).unwrap_or_default();
+                let (name, kind) = app
+                    .state
+                    .accounts
+                    .get(&id)
+                    .map(|a| (a.name.clone(), a.kind))
+                    .unwrap_or((String::new(), AccountKind::ElyBy));
                 if let Some(account) = app.state.accounts.get_mut(&id) {
                     account.needs_sign_in = true;
                 }
                 app.save_soon();
                 app.notify(
-                    &format!("Sign in to Ely.by again as {name}"),
+                    &format!("Sign in to {} again as {name}", kind.label()),
                     "The saved sign-in has expired. Open Accounts and sign in again to play online.",
                     Tone::Warning,
                 );
@@ -302,10 +401,19 @@ pub fn poll(app: &mut App) {
                                 app.textures.forget(key);
                             }
                             let data_dir = app.data_dir.clone();
-                            // Ely.by serves its own skins to the game; TLauncher's go
-                            // through the local skin service
+                            // Ely.by and Mojang serve their own skins to the game;
+                            // TLauncher's go through the local skin service, with
+                            // its TLauncher cape unless the player picked one
                             let serve = account.kind == AccountKind::TLauncher;
+                            let found_cape = skin.cape.clone();
                             app.services.wear_as(skin, &data_dir, serve);
+                            if serve && app.state.settings.skin.cape_path.is_empty() {
+                                if let Some(cape) = found_cape {
+                                    app.services.cape_status =
+                                        (format!("Wearing the TLauncher cape of {}.", account.name), Tone::Success);
+                                    app.services.set_cape(Some(cape), &data_dir);
+                                }
+                            }
                         }
                         None => {
                             app.services.skin_status =
@@ -330,10 +438,11 @@ pub fn poll(app: &mut App) {
     }
 }
 
-/// A launch that found the Ely.by sign-in dead: mark it and ask again.
+/// A launch that found the Ely.by or Microsoft sign-in dead: mark it and
+/// ask again.
 pub fn launch_needs_sign_in(app: &mut App) {
     let account = active(app);
-    if account.kind != AccountKind::ElyBy {
+    if !account.kind.signs_in() {
         return;
     }
     if let Some(a) = app.state.accounts.get_mut(&account.id) {

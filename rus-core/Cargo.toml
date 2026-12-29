@@ -21,7 +21,10 @@ zip.workspace = true
 flate2.workspace = true
 tar.workspace = true
 ed25519-dalek.workspace = true
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# serverless sharing of the player's own skin, cape and card (share.rs): BitTorrent Mainline DHT, BEP44
+mainline = { version = "8.0.1", default-features = false, features = ["async"] }
+futures-lite = { version = "2", default-features = false, features = ["std"] }
 
 # account tokens go to the Windows Credential Manager; elsewhere a 0600 file
 [target.'cfg(windows)'.dependencies]

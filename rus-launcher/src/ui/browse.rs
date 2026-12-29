@@ -111,8 +111,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         filters(app, ui);
         ui.add_space(30.0);
     });
+    // the scroll area reaches 14 px past the cards so its bar sits in the gutter
+    let scroll = Rect::from_min_max(main.min, main.max + Vec2::new(14.0, 0.0));
     let mut main_ui =
-        ui.new_child(egui::UiBuilder::new().max_rect(main).layout(egui::Layout::top_down(egui::Align::Min)));
+        ui.new_child(egui::UiBuilder::new().max_rect(scroll).layout(egui::Layout::top_down(egui::Align::Min)));
     egui::ScrollArea::vertical().id_salt("browse-main").auto_shrink([false, false]).show(&mut main_ui, |ui| {
         ui.add_space(30.0);
         ui.set_width(main.width());
@@ -508,7 +510,7 @@ fn result_row(app: &mut App, ui: &mut Ui, hit: &Hit, inst: Option<&Instance>, ki
             let fits = hit.versions.contains(&i.game_version)
                 && (k != Kind::Mods || i.loader.modrinth().is_some_and(|l| hit.categories.iter().any(|c| c == l)));
             let (txt, color, ic) = if fits {
-                (format!("Works on {} {}", i.game_version, i.loader.label()), SUCCESS, Icon::Check)
+                (format!("Works on {} {}", i.game_version, i.loader.label()), TEXT_2, Icon::Check)
             } else {
                 (format!("Not for {} {}", i.game_version, i.loader.label()), WARNING, Icon::Warning)
             };

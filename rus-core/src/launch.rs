@@ -70,6 +70,10 @@ pub struct Options {
     pub jvm_args: Vec<String>,
     /// Arguments that must come before the main class (authlib-injector).
     pub agent_args: Vec<String>,
+    /// Rus Cosmetics: the launcher's data dir (where the agent jar goes) and
+    /// the player's pick, and the own-look switches (share.rs). Its
+    /// `-javaagent` comes after `agent_args`.
+    pub cosmetics: Option<(PathBuf, crate::cosmetics::Choice, crate::share::Switches)>,
     pub java_override: Option<PathBuf>,
     pub java_auto: bool,
     pub threads: usize,
@@ -406,6 +410,20 @@ pub fn prepare(options: &Options, progress: &Progress) -> Result<Prepared> {
     let memory = options.memory_mb.clamp(512, 65536);
     let mut args = vec![format!("-Xmx{memory}M"), format!("-Xms{}M", (memory / 4).max(256))];
     args.extend(options.agent_args.iter().cloned());
+    if let Some((data_dir, choice, switches)) = &options.cosmetics {
+        progress.set_stage("Adding Rus Cosmetics", 0);
+        let arg = crate::cosmetics::prepare(
+            data_dir,
+            &game_dir,
+            &client_jar,
+            &instance.game_version,
+            instance.loader.into(),
+            *choice,
+        )
+        .at(&game_dir)?;
+        // the player's own look: put in the cache for them, its share id for the agent (no network here)
+        args.extend(arg.map(|arg| arg + &crate::share::agent_args(data_dir, *switches)));
+    }
     args.extend(profile.jvm_arguments(&os, &features, &vars));
     if let Some(arg) = logging_arg {
         args.push(arg);

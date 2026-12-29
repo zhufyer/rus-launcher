@@ -97,7 +97,7 @@ fn header(app: &mut App, ui: &mut Ui) {
     let over = format!("{n} instance{} on this machine · {}", if n == 1 { "" } else { "s" }, app.root.root.display());
     let g = widgets::overline_galley(ui, &over, TEXT_3);
     ui.painter().galley(rect.min, g, TEXT_3);
-    let g = widgets::galley(ui, "Library", h1(), TEXT_1, f32::INFINITY);
+    let g = widgets::galley(ui, "LIBRARY", h1(), TEXT_1, f32::INFINITY);
     ui.painter().galley(rect.min + Vec2::new(0.0, 24.0), g, TEXT_1);
     let new = Button::primary("New instance").icon(Icon::Plus);
     let ns = new.measure(ui);

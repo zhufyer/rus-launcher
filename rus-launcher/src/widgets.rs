@@ -184,24 +184,14 @@ impl<'a> Button<'a> {
         let hover = ui.ctx().animate_bool_with_time(response.id.with("h"), response.hovered() && self.enabled, D_FAST);
         let pressed = response.is_pointer_button_down_on() && self.enabled;
         let painter = ui.painter();
-        let r = radius(R_SM + 2);
+        let r = radius(R_SM);
         let draw = if pressed { rect.shrink(0.5) } else { rect };
         let (fg, outline) = match self.kind {
             Kind::Primary => {
-                if self.enabled {
-                    // soft glow under the button
-                    painter.add(
-                        egui::epaint::Shadow {
-                            offset: [0, 6],
-                            blur: 22,
-                            spread: 0,
-                            color: alpha(ACCENT, 0.18 + 0.22 * hover),
-                        }
-                        .as_shape(draw, r),
-                    );
-                }
-                gradient_rect(painter, draw, r, mix(GRAD_TOP, ACCENT_HI, hover * 0.5), GRAD_BOTTOM);
-                (Color32::WHITE, Stroke::new(1.0_f32, alpha(Color32::WHITE, 0.10)))
+                // flat rust: hover a step lighter, pressed a step darker
+                let fill = if pressed { ACCENT_LO } else { mix(ACCENT, ACCENT_HI, hover) };
+                painter.rect_filled(draw, r, fill);
+                (ON_ACCENT, Stroke::NONE)
             }
             Kind::Secondary => {
                 painter.rect_filled(draw, r, mix(BG_3, BG_4, hover));
@@ -216,12 +206,13 @@ impl<'a> Button<'a> {
                 (DANGER, line(alpha(DANGER, 0.35)))
             }
             Kind::DangerSolid => {
-                painter.rect_filled(draw, r, mix(DANGER, Color32::from_rgb(0xff, 0x70, 0x74), hover));
+                painter.rect_filled(draw, r, mix(DANGER, DANGER_HI, hover));
                 (Color32::WHITE, Stroke::NONE)
             }
             Kind::Success => {
-                painter.rect_filled(draw, r, mix(SUCCESS_TINT, alpha(SUCCESS, 0.2), hover));
-                (SUCCESS, line(alpha(SUCCESS, 0.35)))
+                // calm: a neutral button; green stays for status dots
+                painter.rect_filled(draw, r, mix(BG_3, BG_4, hover));
+                (TEXT_1, line(mix(LINE_2, LINE_3, hover)))
             }
         };
         if outline != Stroke::NONE {
@@ -230,7 +221,7 @@ impl<'a> Button<'a> {
         if response.has_focus() {
             painter.rect_stroke(
                 draw.expand(2.0),
-                radius(R_SM + 4),
+                radius(R_SM + 2),
                 Stroke::new(2.0_f32, LINE_FOCUS),
                 StrokeKind::Outside,
             );
@@ -288,6 +279,50 @@ pub fn icon_button_at(ui: &Ui, rect: Rect, response: Response, icon: Icon, tip: 
         response
     } else {
         response.on_hover_text(tip)
+    }
+}
+
+/// The outline of `rect` with its four corners cut by `cut`, clockwise
+/// from the top left.
+pub fn chamfer_points(rect: Rect, cut: f32) -> Vec<Pos2> {
+    let c = cut.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    vec![
+        Pos2::new(rect.left() + c, rect.top()),
+        Pos2::new(rect.right() - c, rect.top()),
+        Pos2::new(rect.right(), rect.top() + c),
+        Pos2::new(rect.right(), rect.bottom() - c),
+        Pos2::new(rect.right() - c, rect.bottom()),
+        Pos2::new(rect.left() + c, rect.bottom()),
+        Pos2::new(rect.left(), rect.bottom() - c),
+        Pos2::new(rect.left(), rect.top() + c),
+    ]
+}
+
+/// A filled cut-corner shape (PLAY, the hero card).
+pub fn chamfer(painter: &Painter, rect: Rect, cut: f32, fill: Color32, stroke: Stroke) {
+    painter.add(egui::Shape::convex_polygon(chamfer_points(rect, cut), fill, Stroke::NONE));
+    if stroke != Stroke::NONE {
+        let half = stroke.width / 2.0;
+        painter.add(egui::Shape::closed_line(chamfer_points(rect.shrink(half), (cut - half * 0.4).max(0.0)), stroke));
+    }
+}
+
+/// Covers the four corners of a picture painted in `rect` with `bg`, so it
+/// reads as cut-corner on a flat background, then draws the cut outline.
+pub fn chamfer_frame(painter: &Painter, rect: Rect, cut: f32, bg: Color32, stroke: Stroke) {
+    let p = chamfer_points(rect, cut);
+    let corners = [
+        [rect.left_top(), p[0], p[7]],
+        [rect.right_top(), p[2], p[1]],
+        [rect.right_bottom(), p[4], p[3]],
+        [rect.left_bottom(), p[6], p[5]],
+    ];
+    for tri in corners {
+        painter.add(egui::Shape::convex_polygon(tri.to_vec(), bg, Stroke::NONE));
+    }
+    if stroke != Stroke::NONE {
+        let half = stroke.width / 2.0;
+        painter.add(egui::Shape::closed_line(chamfer_points(rect.shrink(half), (cut - half * 0.4).max(0.0)), stroke));
     }
 }
 
@@ -515,9 +550,19 @@ pub fn toggle_chip(ui: &mut Ui, label: &str, on: bool, dot: Option<Color32>) -> 
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// A status pill: tinted fill, coloured text.
+/// A status pill: tinted fill, coloured text. A success pill is neutral
+/// with a small green dot instead (green is only ever a dot).
 pub fn status_pill(ui: &Ui, rect: Rect, label: &str, color: Color32, icon: Option<Icon>) {
     let painter = ui.painter();
+    if color == SUCCESS {
+        painter.rect_filled(rect, radius(R_SM), BG_3);
+        painter.rect_stroke(rect, radius(R_SM), line(LINE_2), StrokeKind::Inside);
+        let g = galley(ui, label, caption(), TEXT_2, f32::INFINITY);
+        let x = rect.center().x - g.size().x / 2.0 + 5.0;
+        painter.circle_filled(Pos2::new(x - 9.0, rect.center().y), 3.0, SUCCESS);
+        painter.galley(Pos2::new(x, rect.center().y - g.size().y / 2.0), g, TEXT_2);
+        return;
+    }
     painter.rect_filled(rect, radius(R_SM), alpha(color, 0.12));
     painter.rect_stroke(rect, radius(R_SM), line(alpha(color, 0.3)), StrokeKind::Inside);
     let g = galley(ui, label, caption(), color, f32::INFINITY);
@@ -556,7 +601,7 @@ pub fn paint_switch(ui: &Ui, rect: Rect, on: bool, id: Id) {
     let fill = mix(BG_5, ACCENT, t);
     painter.rect_filled(rect, radius(R_PILL), fill);
     let knob_x = rect.left() + 11.0 + (rect.width() - 22.0) * ease_spring(t);
-    painter.circle_filled(Pos2::new(knob_x, rect.center().y), 8.0, mix(TEXT_2, Color32::WHITE, t));
+    painter.circle_filled(Pos2::new(knob_x, rect.center().y), 8.0, mix(TEXT_2, ON_ACCENT, t));
 }
 
 /* ------------------------------------------------------------ segmented */
@@ -667,16 +712,6 @@ pub fn progress(painter: &Painter, rect: Rect, fraction: Option<f32>, color: Col
             if w > 0.5 {
                 let bar = Rect::from_min_size(rect.min, Vec2::new(w.max(rect.height()), rect.height()));
                 painter.rect_filled(bar, radius(R_PILL), color);
-                // shimmer
-                let phase = (time * 0.8).fract() as f32;
-                let sx = bar.left() + (bar.width() + 80.0) * phase - 80.0;
-                let shine = Rect::from_min_max(
-                    Pos2::new(sx.max(bar.left()), bar.top()),
-                    Pos2::new((sx + 80.0).min(bar.right()), bar.bottom()),
-                );
-                if shine.width() > 1.0 {
-                    painter.rect_filled(shine, radius(R_PILL), alpha(Color32::WHITE, 0.18));
-                }
             }
         }
         None => {
@@ -766,7 +801,8 @@ impl Tone {
             Tone::Info => INFO,
             Tone::Warning => WARNING,
             Tone::Danger => DANGER,
-            Tone::Success => SUCCESS,
+            // success reads as calm cream text; green is kept for dots
+            Tone::Success => TEXT_2,
         }
     }
     pub fn icon(self) -> Icon {

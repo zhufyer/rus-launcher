@@ -351,6 +351,7 @@ fn migrate_v1(value: &Value) -> Result<State> {
             uuid: text(s, "skin_uuid").unwrap_or_default(),
             local_path: text(s, "skin_local").unwrap_or_default(),
             account: text(s, "account"),
+            ..SkinSettings::default()
         };
         // "directory" in 0.4 was a label only; nothing was ever written there,
         // so the game root stays in the data dir.

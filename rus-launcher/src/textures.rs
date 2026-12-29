@@ -35,7 +35,7 @@ pub struct Textures {
     cache: rus_core::cache::Cache,
 }
 
-fn decode(bytes: &[u8], max: u32) -> Option<ColorImage> {
+pub fn decode(bytes: &[u8], max: u32) -> Option<ColorImage> {
     let image = image::load_from_memory(bytes).ok()?;
     let image = if image.width() > max || image.height() > max {
         image.resize(max, max, image::imageops::FilterType::Triangle)
@@ -301,9 +301,54 @@ pub fn skin_views(bytes: &[u8], slim: bool) -> Option<SkinViews> {
     Some(SkinViews { face: to_color(face), front: to_color(front), back: to_color(back) })
 }
 
+/// The outside of a cape (what everyone behind the player sees), 10×16 texels
+/// (40×64 pixels on a 4x HD cape),
+/// from a cape texture of any accepted size.
+pub fn cape_outer(bytes: &[u8]) -> Option<ColorImage> {
+    let image = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let scale = (image.width() / 64).max(1);
+    if image.width() < 64 || image.height() < 32 {
+        return None;
+    }
+    // HD capes keep their detail (the texture is drawn with nearest filtering)
+    let outer = image::imageops::crop_imm(&image, scale, scale, 10 * scale, 16 * scale).to_image();
+    let size = [10 * scale as usize, 16 * scale as usize];
+    Some(ColorImage::from_rgba_unmultiplied(size, outer.as_raw()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn account_icons_are_bundled() {
+        for name in ["elyby", "tlauncher", "horizon"] {
+            let bytes = Textures::bundled_bytes(&format!("brand/accounts/{name}.png")).expect(name);
+            let image = image::load_from_memory(bytes).unwrap();
+            assert_eq!((image.width(), image.height()), (64, 64), "{name}");
+            assert!(image.color().has_alpha(), "{name} is transparent around the edges");
+        }
+    }
+
+    #[test]
+    fn cape_outer_crops_any_size() {
+        for (w, h) in [(64u32, 32u32), (128, 64)] {
+            let mut img = image::RgbaImage::new(w, h);
+            let s = w / 64;
+            // one texel of the outside face, which is s×s pixels on an HD cape
+            for y in s..2 * s {
+                for x in s..2 * s {
+                    img.put_pixel(x, y, image::Rgba([1, 2, 3, 255]));
+                }
+            }
+            let mut png = Vec::new();
+            img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+            let outer = cape_outer(&png).unwrap();
+            assert_eq!(outer.size, [10 * s as usize, 16 * s as usize]);
+            assert_eq!(outer.pixels[0], egui::Color32::from_rgb(1, 2, 3));
+        }
+        assert!(cape_outer(b"nope").is_none());
+    }
 
     #[test]
     fn decodes_bundled_assets() {

@@ -44,6 +44,11 @@ A fast, native Minecraft launcher written in Rust with egui.
 - **Every version, every loader**: Vanilla, Fabric, Quilt, Forge and NeoForge, with the right Java found or downloaded for you.
 - **Modrinth built in**: search, install and update mods, resource packs, shader packs and modpacks, dependencies included.
 - **Horizon**: play [Horizon](https://playhorizon.dev), Minecraft: Java Edition 26.4.1 rewritten in Rust, as its own instance type. Rus Launcher installs Horizon's own signed launcher from Horizon's GitHub releases and the vanilla files it builds from. You need your own copy of Java Edition.
+- **Five kinds of account**: Offline, Microsoft, Ely.by, TLauncher and Horizon, each with its own service icon; switch from the profile chip or Settings › Accounts (see [docs/ACCOUNTS.md](docs/ACCOUNTS.md)).
+- **Capes**: offline and TLauncher accounts wear a cape PNG you pick (64×32 up to 1024×512 HD), shown on the Skin page and served to the game with your skin; Ely.by and Microsoft capes come from their own profiles.
+- **Rus Cosmetics**: a Rus Launcher icon next to every Rus player's name, plus a skin, an HD cape and a name card from the Rus pack that other Rus players on the same server see. Works on any server, no mods and no plugin (Settings › Cosmetics). Name tables for all 68 releases from 1.8.9 to 26.4.1 on Vanilla, Fabric, Quilt, Forge and NeoForge; checked in game on 26.4.1 and 1.21.4 Vanilla, other loaders experimental.
+- **Your own skin, cape and card for everyone, with no server**: pick your own pictures under Settings › Cosmetics › My own and other Rus players on the same server see them. They travel peer to peer (BitTorrent DHT), and the network is used only while another Rus player is on the same server as you; menus, singleplayer and servers without another Rus player stay offline (see [docs/COSMETICS.md](docs/COSMETICS.md)).
+- **A calm new look**: charcoal surfaces, cream text and one rust accent for PLAY and the active choice; Barlow Condensed headings.
 - **Startup window**: a small Zhufyer Play popup checks GitHub for a new version before the launcher opens, installs it if there is one, then grows into the launcher as a normal window, never full screen (Settings › Launcher).
 - **One Setup**: a per-user installer (no administrator rights) with shortcuts, an uninstaller, and Horizon as an optional component.
 
@@ -75,6 +80,20 @@ Every shot is the real interface, rendered headless.
 <p align="center">
   <img src="docs/instance.jpg" alt="Instance" width="100%"><br>
   <sub><b>Instance</b> — mods, packs, servers and worlds of one instance</sub>
+</p>
+
+<br>
+
+<p align="center">
+  <img src="docs/accounts.jpg" alt="Accounts" width="100%"><br>
+  <sub><b>Accounts</b> — five kinds of account, each with its service icon</sub>
+</p>
+
+<br>
+
+<p align="center">
+  <img src="docs/cosmetics.jpg" alt="Rus Cosmetics" width="100%"><br>
+  <sub><b>Rus Cosmetics</b> — your own skin, cape and card, seen by other Rus players with no server</sub>
 </p>
 
 <br>

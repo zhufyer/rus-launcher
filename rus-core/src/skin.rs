@@ -39,6 +39,8 @@ pub struct Profile {
     pub name: String,
     pub uuid: String,
     pub skin: Option<Skin>,
+    /// The cape png, already checked by [`crate::skins::normalize_cape`].
+    pub cape: Option<Vec<u8>>,
 }
 
 /// A skin kept ready to serve: re-saved so nothing but the bitmap survives,
@@ -52,6 +54,7 @@ struct Texture {
 struct Shared {
     profile: Profile,
     texture: Option<Texture>,
+    cape: Option<Texture>,
     key: RsaPrivateKey,
     public_pem: String,
     token: String,
@@ -76,6 +79,7 @@ impl Server {
         let mut state = Shared {
             profile,
             texture: None,
+            cape: None,
             key,
             public_pem,
             token: stamp("token"),
@@ -84,6 +88,9 @@ impl Server {
         };
         if let Some(skin) = state.profile.skin.clone() {
             state.texture = texture(&skin.bytes, &skin.model);
+        }
+        if let Some(cape) = state.profile.cape.clone() {
+            state.cape = cape_texture(&cape);
         }
         let shared = Arc::new(Mutex::new(state));
         let metadata = {
@@ -153,6 +160,19 @@ impl Server {
         }
     }
 
+    /// Puts a cape on (or takes it off with `None`).
+    pub fn set_cape(&self, cape: Option<Vec<u8>>) {
+        if let Ok(mut guard) = self.shared.lock() {
+            guard.cape = cape.as_deref().and_then(cape_texture);
+            guard.profile.cape = cape;
+        }
+    }
+
+    /// True while there is a skin or a cape to hand the game.
+    pub fn has_textures(&self) -> bool {
+        self.shared.lock().map(|guard| guard.texture.is_some() || guard.cape.is_some()).unwrap_or(false)
+    }
+
     pub fn set_profile(&self, name: &str, uuid: &str) {
         if let Ok(mut guard) = self.shared.lock() {
             guard.profile.name = name.to_string();
@@ -207,10 +227,50 @@ fn texture(bytes: &[u8], model: &str) -> Option<Texture> {
     }
     let mut png = Vec::new();
     image.to_rgba8().write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
+    Some(Texture { hash: sha256_hex(&png), png, model: model.to_string() })
+}
+
+/// A cape kept ready to serve, hash-named like the skin.
+fn cape_texture(bytes: &[u8]) -> Option<Texture> {
+    let png = crate::skins::normalize_cape(bytes).ok()?;
+    Some(Texture { hash: sha256_hex(&png), png, model: String::new() })
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
     let mut hash = sha2::Sha256::new();
-    sha2::Digest::update(&mut hash, &png);
-    let hash: String = sha2::Digest::finalize(hash).iter().map(|byte| format!("{byte:02x}")).collect();
-    Some(Texture { hash, png, model: model.to_string() })
+    sha2::Digest::update(&mut hash, bytes);
+    sha2::Digest::finalize(hash).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The `textures` object of the profile property: SKIN and CAPE, each with
+/// its local URL. `None` when there is neither.
+fn textures_object(
+    port: u16,
+    profile: &Profile,
+    skin: Option<&Texture>,
+    cape: Option<&Texture>,
+    timestamp: u128,
+) -> Option<Value> {
+    if skin.is_none() && cape.is_none() {
+        return None;
+    }
+    let mut textures = serde_json::Map::new();
+    if let Some(texture) = skin {
+        let mut entry = json!({ "url": format!("http://127.0.0.1:{port}/textures/{}", texture.hash) });
+        if texture.model == "slim" {
+            entry["metadata"] = json!({ "model": "slim" });
+        }
+        textures.insert("SKIN".into(), entry);
+    }
+    if let Some(texture) = cape {
+        textures.insert("CAPE".into(), json!({ "url": format!("http://127.0.0.1:{port}/textures/{}", texture.hash) }));
+    }
+    Some(json!({
+        "timestamp": timestamp,
+        "profileId": profile.uuid,
+        "profileName": profile.name,
+        "textures": Value::Object(textures)
+    }))
 }
 
 fn key_pair(dir: &Path) -> Option<RsaPrivateKey> {
@@ -265,19 +325,9 @@ fn sign(state: &Shared, value: &str) -> Option<String> {
 fn profile_value(state: &Shared, properties: bool) -> Value {
     let mut list = Vec::new();
     if properties {
-        if let Some(texture) = &state.texture {
-            let mut skin = json!({
-                "url": format!("http://127.0.0.1:{}/textures/{}", state.port, texture.hash)
-            });
-            if texture.model == "slim" {
-                skin["metadata"] = json!({ "model": "slim" });
-            }
-            let textures = json!({
-                "timestamp": now_ms(),
-                "profileId": state.profile.uuid,
-                "profileName": state.profile.name,
-                "textures": { "SKIN": skin }
-            });
+        if let Some(textures) =
+            textures_object(state.port, &state.profile, state.texture.as_ref(), state.cape.as_ref(), now_ms())
+        {
             let value = BASE64.encode(textures.to_string().as_bytes());
             if let Some(signature) = sign(state, &value) {
                 list.push(json!({
@@ -403,12 +453,13 @@ fn handle(stream: &mut TcpStream, shared: &Arc<Mutex<Shared>>) {
                 profile_value(&state, true).to_string().as_bytes(),
             )
         }
-        _ if method == "GET" && path.starts_with("/textures/") => match &state.texture {
-            Some(texture) if path.trim_start_matches("/textures/") == texture.hash => {
-                reply(stream, 200, "OK", "image/png", &texture.png)
+        _ if method == "GET" && path.starts_with("/textures/") => {
+            let hash = path.trim_start_matches("/textures/");
+            match [state.texture.as_ref(), state.cape.as_ref()].into_iter().flatten().find(|t| t.hash == hash) {
+                Some(texture) => reply(stream, 200, "OK", "image/png", &texture.png),
+                None => not_found(stream),
             }
-            _ => not_found(stream),
-        },
+        }
         _ => not_found(stream),
     }
     drop(query);
@@ -433,5 +484,42 @@ mod tests {
         image::RgbaImage::new(10, 10).write_to(&mut Cursor::new(&mut odd), image::ImageFormat::Png).unwrap();
         assert!(texture(&odd, "default").is_none());
         assert!(texture(b"nope", "default").is_none());
+    }
+
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        image::RgbaImage::new(w, h).write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        out
+    }
+
+    #[test]
+    fn textures_carry_skin_and_cape() {
+        let profile = Profile { name: "Steve".into(), uuid: offline_uuid("Steve"), skin: None, cape: None };
+        let skin = texture(&png(64, 64), "slim").unwrap();
+        let cape = cape_texture(&png(64, 32)).unwrap();
+        assert_ne!(skin.hash, cape.hash);
+        let both = textures_object(25565, &profile, Some(&skin), Some(&cape), 1).unwrap();
+        assert_eq!(both["profileName"], "Steve");
+        assert_eq!(both["textures"]["SKIN"]["url"], format!("http://127.0.0.1:25565/textures/{}", skin.hash));
+        assert_eq!(both["textures"]["SKIN"]["metadata"]["model"], "slim");
+        assert_eq!(both["textures"]["CAPE"]["url"], format!("http://127.0.0.1:25565/textures/{}", cape.hash));
+        assert!(both["textures"]["CAPE"].get("metadata").is_none());
+        // a cape alone is still worth a textures property
+        let only = textures_object(1, &profile, None, Some(&cape), 1).unwrap();
+        assert!(only["textures"].get("SKIN").is_none());
+        assert!(only["textures"]["CAPE"]["url"].as_str().unwrap().ends_with(&cape.hash));
+        // a skin alone: no CAPE key at all
+        let plain = textures_object(1, &profile, Some(&skin), None, 1).unwrap();
+        assert!(plain["textures"].get("CAPE").is_none());
+        assert!(textures_object(1, &profile, None, None, 1).is_none());
+    }
+
+    #[test]
+    fn cape_texture_pads_legacy_and_refuses_skins() {
+        let legacy = cape_texture(&png(22, 17)).unwrap();
+        let image = image::load_from_memory(&legacy.png).unwrap();
+        assert_eq!((image.width(), image.height()), (64, 32));
+        assert!(cape_texture(&png(64, 64)).is_none());
+        assert_eq!(legacy.hash.len(), 64);
     }
 }

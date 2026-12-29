@@ -99,16 +99,15 @@ fn hero(app: &mut App, ui: &mut Ui) {
     if fade < 1.0 {
         ui.ctx().request_repaint();
     }
-    widgets::shadow(ui.painter(), hero, R_XL, 1.2);
     // ken burns: a slow zoom over the slide's life, a little parallax with the pointer
     let life = ((now - app.home_slide_since) / SLIDE_SECS).min(1.0) as f32;
     let zoom = 1.04 + 0.05 * life;
     if slide.horizon {
-        crate::ui::paint_horizon_art(ui, hero, radius(R_XL));
+        crate::ui::paint_horizon_art(ui, hero, radius(0));
     } else if let Some(t) = crate::ui::version_poster(app, &slide.version) {
-        crate::ui::paint_cover(ui, hero, &t, radius(R_XL), zoom, alpha(Color32::WHITE, fade));
+        crate::ui::paint_cover(ui, hero, &t, radius(0), zoom, alpha(Color32::WHITE, fade));
     } else {
-        widgets::skeleton(ui.painter(), hero, R_XL, now);
+        widgets::skeleton(ui.painter(), hero, 0, now);
     }
     // scrims for the text
     let painter = ui.painter_at(hero);
@@ -124,7 +123,8 @@ fn hero(app: &mut App, ui: &mut Ui) {
         alpha(BG_0, 0.0),
         alpha(BG_0, 0.6),
     );
-    ui.painter().rect_stroke(hero, radius(R_XL), line(LINE_2), StrokeKind::Inside);
+    // the cut-corner frame, a thin cream line
+    widgets::chamfer_frame(ui.painter(), hero, CHAMFER + 4.0, BG_1, line(alpha(TEXT_1, 0.28)));
 
     let x = hero.left() + 44.0;
     let mut y = hero.bottom() - 248.0;
@@ -249,7 +249,7 @@ fn hero(app: &mut App, ui: &mut Ui) {
 
 fn section_title(ui: &mut Ui, title: &str, link: Option<&str>) -> bool {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::hover());
-    let g = widgets::galley(ui, title, h2(), TEXT_1, f32::INFINITY);
+    let g = widgets::galley_spaced(ui, &title.to_uppercase(), condensed(26.0), TEXT_1, f32::INFINITY, 0.6);
     ui.painter().galley(Pos2::new(rect.left(), rect.center().y - g.size().y / 2.0), g, TEXT_1);
     if let Some(link) = link {
         let g = widgets::galley(ui, link, body_m(), TEXT_2, f32::INFINITY);

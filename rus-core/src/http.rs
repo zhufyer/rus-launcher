@@ -137,6 +137,42 @@ pub fn post_json_raw(url: &str, body: &serde_json::Value) -> Result<(u16, String
     Ok((status, String::from_utf8_lossy(&out).into_owned()))
 }
 
+/// A form POST (`application/x-www-form-urlencoded`) that hands back any
+/// status with its body, like [`post_json_raw`]. For OAuth endpoints.
+pub fn post_form_raw(url: &str, form: &[(&str, &str)]) -> Result<(u16, String)> {
+    let body = form.iter().map(|(k, v)| format!("{}={}", encode(k), encode(v))).collect::<Vec<_>>().join("&");
+    let response = agent()
+        .post(url)
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .header("Accept", "application/json")
+        .send(body)
+        .map_err(|e| map_error(url, e))?;
+    read_raw(response)
+}
+
+/// A GET with a bearer token that hands back any status with its body.
+pub fn get_bearer_raw(url: &str, token: &str) -> Result<(u16, String)> {
+    let response = agent()
+        .get(url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .header("Accept", "application/json")
+        .call()
+        .map_err(|e| map_error(url, e))?;
+    read_raw(response)
+}
+
+fn read_raw(response: ureq::http::Response<ureq::Body>) -> Result<(u16, String)> {
+    let status = response.status().as_u16();
+    let mut out = Vec::new();
+    response
+        .into_body()
+        .into_reader()
+        .take(1 << 20)
+        .read_to_end(&mut out)
+        .map_err(|e| Error::Offline(e.to_string()))?;
+    Ok((status, String::from_utf8_lossy(&out).into_owned()))
+}
+
 /// "api.modrinth.com" out of a URL, for messages.
 pub fn host(url: &str) -> &str {
     url.split("//").nth(1).and_then(|rest| rest.split('/').next()).unwrap_or(url)

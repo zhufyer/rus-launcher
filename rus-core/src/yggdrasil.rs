@@ -31,6 +31,8 @@ pub enum AuthError {
     Expired,
     /// Signed in, but the account has no Minecraft profile to play as.
     NoProfile,
+    /// A Microsoft account that does not own Minecraft: Java Edition.
+    NotOwned,
     /// The server could not be reached.
     Network(String),
     /// Too many tries; the server asks to wait.
@@ -51,6 +53,7 @@ impl fmt::Display for AuthError {
             AuthError::WrongTwoFactor => write!(f, "Wrong password or two-factor code. Check both and try again."),
             AuthError::Expired => write!(f, "Your sign-in has expired. Sign in again."),
             AuthError::NoProfile => write!(f, "This account has no Minecraft profile."),
+            AuthError::NotOwned => write!(f, "This Microsoft account does not own Minecraft: Java Edition."),
             AuthError::Network(what) => write!(f, "Could not reach the sign-in server ({what})."),
             AuthError::RateLimited => write!(f, "Too many attempts. Wait a minute and try again."),
             AuthError::Server { status, message } if message.is_empty() => {
@@ -73,10 +76,23 @@ impl From<AuthError> for crate::Error {
     }
 }
 
-/// Sends one JSON POST and hands back the status and body, whatever the
-/// status. `Err` only when no answer came at all.
+/// Sends one request and hands back the status and body, whatever the
+/// status. `Err` only when no answer came at all. Ely.by needs only JSON
+/// POSTs; Microsoft's sign-in ([`crate::microsoft`]) also posts forms and
+/// reads with a bearer token.
 pub trait Transport: Send + Sync {
     fn post(&self, url: &str, body: &Value) -> Result<(u16, String), String>;
+    /// An `application/x-www-form-urlencoded` POST.
+    fn post_form(&self, url: &str, form: &[(&str, &str)]) -> Result<(u16, String), String>;
+    /// A GET with `Authorization: Bearer <token>`.
+    fn get_bearer(&self, url: &str, token: &str) -> Result<(u16, String), String>;
+}
+
+fn offline_text(error: crate::Error) -> String {
+    match error {
+        crate::Error::Offline(what) => what,
+        other => other.to_string(),
+    }
 }
 
 /// The real network.
@@ -85,10 +101,15 @@ pub struct Http;
 
 impl Transport for Http {
     fn post(&self, url: &str, body: &Value) -> Result<(u16, String), String> {
-        crate::http::post_json_raw(url, body).map_err(|error| match error {
-            crate::Error::Offline(what) => what,
-            other => other.to_string(),
-        })
+        crate::http::post_json_raw(url, body).map_err(offline_text)
+    }
+
+    fn post_form(&self, url: &str, form: &[(&str, &str)]) -> Result<(u16, String), String> {
+        crate::http::post_form_raw(url, form).map_err(offline_text)
+    }
+
+    fn get_bearer(&self, url: &str, token: &str) -> Result<(u16, String), String> {
+        crate::http::get_bearer_raw(url, token).map_err(offline_text)
     }
 }
 
@@ -284,11 +305,31 @@ pub mod mock {
             self.sent.lock().unwrap().push((url.to_string(), body.clone()));
             self.answers.lock().unwrap().pop().unwrap_or(Err("no more answers".into()))
         }
+
+        /// Recorded as a JSON object of the form's fields.
+        fn post_form(&self, url: &str, form: &[(&str, &str)]) -> Result<(u16, String), String> {
+            let body: serde_json::Map<String, Value> =
+                form.iter().map(|(k, v)| (k.to_string(), Value::String(v.to_string()))).collect();
+            self.post(url, &Value::Object(body))
+        }
+
+        /// Recorded as `{"bearer": token}`.
+        fn get_bearer(&self, url: &str, token: &str) -> Result<(u16, String), String> {
+            self.post(url, &serde_json::json!({ "bearer": token }))
+        }
     }
 
     impl super::Transport for &Mock {
         fn post(&self, url: &str, body: &Value) -> Result<(u16, String), String> {
             (*self).post(url, body)
+        }
+
+        fn post_form(&self, url: &str, form: &[(&str, &str)]) -> Result<(u16, String), String> {
+            (*self).post_form(url, form)
+        }
+
+        fn get_bearer(&self, url: &str, token: &str) -> Result<(u16, String), String> {
+            (*self).get_bearer(url, token)
         }
     }
 }

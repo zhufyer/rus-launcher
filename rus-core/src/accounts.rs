@@ -1,15 +1,21 @@
 //! The accounts the player can play as, and where their sign-in tokens live.
 //!
-//! Three kinds:
+//! Five kinds:
 //!
-//! * **Offline**: a name, Mojang's offline UUID, and the skin picked under
-//!   Settings > Skin, served by the local skin service ([`crate::skin`]).
+//! * **Offline** (local): a name, Mojang's offline UUID, and the skin and
+//!   cape picked under Settings > Skin, served by the local skin service
+//!   ([`crate::skin`]).
+//! * **Microsoft**: the real Minecraft sign-in ([`crate::microsoft`]). Only
+//!   available once a client ID approved by Mojang is configured.
 //! * **Ely.by**: a real sign-in against Ely.by's Yggdrasil server
 //!   ([`crate::yggdrasil`]). The game is pointed at Ely.by with
 //!   authlib-injector, so skins and online-mode Ely.by servers work.
 //! * **TLauncher**: TLauncher publishes no sign-in API for other launchers,
 //!   so this is a TLauncher *nickname*: it plays offline under that name and
-//!   wears the skin uploaded to TLauncher for it. No password is asked for.
+//!   wears the skin uploaded to TLauncher for it, and the cape picked under
+//!   Settings > Skin. No password is asked for.
+//! * **Horizon**: Horizon's own launcher signs in with Microsoft by itself
+//!   ([`crate::horizon`]); its accounts are listed but never stored here.
 //!
 //! The list (names, UUIDs, which one is active) lives in `state.json`. Tokens
 //! never do: they go to a [`TokenStore`], which is the Windows Credential
@@ -30,36 +36,67 @@ use crate::yggdrasil::{self, AuthError, Client, Transport};
 pub enum AccountKind {
     #[default]
     Offline,
+    Microsoft,
     #[serde(rename = "elyby")]
     ElyBy,
     TLauncher,
+    Horizon,
 }
 
 impl AccountKind {
-    pub const ALL: [AccountKind; 3] = [AccountKind::Offline, AccountKind::ElyBy, AccountKind::TLauncher];
+    /// In the order the Add account window shows them.
+    pub const ALL: [AccountKind; 5] = [
+        AccountKind::Offline,
+        AccountKind::Microsoft,
+        AccountKind::ElyBy,
+        AccountKind::TLauncher,
+        AccountKind::Horizon,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             AccountKind::Offline => "Offline",
+            AccountKind::Microsoft => "Microsoft",
             AccountKind::ElyBy => "Ely.by",
             AccountKind::TLauncher => "TLauncher",
+            AccountKind::Horizon => "Horizon",
+        }
+    }
+
+    /// The second line of the kind's tile in the Add account window.
+    pub fn tagline(self) -> &'static str {
+        match self {
+            AccountKind::Offline => "Local",
+            AccountKind::Microsoft => "Mojang account",
+            AccountKind::ElyBy => "Real sign-in",
+            AccountKind::TLauncher => "Nickname only",
+            AccountKind::Horizon => "Own launcher",
         }
     }
 
     /// One line on what this kind gives the player.
     pub fn about(self) -> &'static str {
         match self {
-            AccountKind::Offline => "Any name, your own skin. Single player and offline-mode servers.",
-            AccountKind::ElyBy => "Real sign-in. Your Ely.by skin, and online-mode servers that use Ely.by.",
-            AccountKind::TLauncher => {
-                "Your TLauncher nickname and skin. Plays offline: TLauncher has no sign-in for other launchers."
+            AccountKind::Offline => "Any name, your own skin and cape. Single player and offline-mode servers.",
+            AccountKind::Microsoft => {
+                "The real Minecraft: Java Edition sign-in. Your Mojang skin and cape, and every online-mode server."
+            }
+            AccountKind::ElyBy => "Real sign-in. Your Ely.by skin and cape, and online-mode servers that use Ely.by.",
+            AccountKind::TLauncher => "Nickname only, offline servers. Your TLauncher skin, and a cape you pick.",
+            AccountKind::Horizon => {
+                "Horizon instances play through Horizon's own launcher, which signs in with Microsoft by itself."
             }
         }
     }
 
-    /// Only Ely.by holds a token.
+    /// Microsoft and Ely.by hold a token.
     pub fn signs_in(self) -> bool {
-        self == AccountKind::ElyBy
+        matches!(self, AccountKind::ElyBy | AccountKind::Microsoft)
+    }
+
+    /// Kinds that wear the skin and cape served by the local skin service.
+    pub fn local_textures(self) -> bool {
+        matches!(self, AccountKind::Offline | AccountKind::TLauncher | AccountKind::Horizon)
     }
 }
 
@@ -103,6 +140,20 @@ impl Account {
     /// one, which is what offline-mode servers (TLauncher's included) expect.
     pub fn tlauncher(name: &str) -> Account {
         Account { kind: AccountKind::TLauncher, ..Account::offline(name) }
+    }
+
+    /// A Minecraft profile signed in with Microsoft.
+    pub fn microsoft(session: &crate::microsoft::McSession) -> Account {
+        Account {
+            id: new_id(),
+            kind: AccountKind::Microsoft,
+            name: session.name.clone(),
+            uuid: session.uuid.clone(),
+            login: String::new(),
+            needs_sign_in: false,
+            added: crate::now(),
+            last_used: None,
+        }
     }
 
     pub fn ely(session: &yggdrasil::Session, login: &str) -> Account {
@@ -200,7 +251,7 @@ impl Accounts {
         self.list.iter().find(|a| {
             a.kind == account.kind
                 && match a.kind {
-                    AccountKind::ElyBy => a.uuid == account.uuid,
+                    AccountKind::ElyBy | AccountKind::Microsoft => a.uuid == account.uuid,
                     _ => a.name.eq_ignore_ascii_case(&account.name),
                 }
         })
@@ -257,12 +308,19 @@ fn new_id() -> String {
 /* ----------------------------------------------------------- token store */
 
 /// What a signed-in account keeps between sessions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Secret {
     #[serde(rename = "accessToken")]
     pub access_token: String,
-    #[serde(rename = "clientToken")]
+    /// Ely.by's client token. Empty for Microsoft.
+    #[serde(rename = "clientToken", default)]
     pub client_token: String,
+    /// Microsoft's refresh token.
+    #[serde(rename = "refreshToken", default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
+    /// Unix seconds when the Minecraft token of a Microsoft account expires.
+    #[serde(rename = "expiresAt", default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
 }
 
 /// Where tokens are kept, by account id.
@@ -475,7 +533,8 @@ pub fn sign_in<T: Transport>(
         account.id = existing.id.clone();
         account.added = existing.added;
     }
-    let secret = Secret { access_token: session.access_token, client_token: session.client_token };
+    let secret =
+        Secret { access_token: session.access_token, client_token: session.client_token, ..Default::default() };
     store.save(&account.id, &secret).map_err(|e| AuthError::Server {
         status: 0,
         message: format!("Signed in, but the token could not be saved: {e}"),
@@ -513,7 +572,8 @@ pub fn check<T: Transport>(
     }
     match client.refresh(&secret.access_token, &secret.client_token) {
         Ok(session) => {
-            let fresh = Secret { access_token: session.access_token, client_token: session.client_token };
+            let fresh =
+                Secret { access_token: session.access_token, client_token: session.client_token, ..Default::default() };
             store.save(&account.id, &fresh).map_err(|e| AuthError::Server {
                 status: 0,
                 message: format!("The refreshed token could not be saved: {e}"),
@@ -530,8 +590,13 @@ pub fn check<T: Transport>(
 
 /// Signs out: the server throws the token away (best effort when offline)
 /// and the store forgets it. Returns a warning when the server was not told.
+/// Microsoft has no revoke call for public clients: forgetting the refresh
+/// token is the sign-out.
 pub fn sign_out<T: Transport>(client: &Client<T>, store: &dyn TokenStore, account: &Account) -> Option<String> {
     let mut warning = None;
+    if account.kind != AccountKind::ElyBy {
+        return store.delete(&account.id).err().map(|error| format!("The token could not be removed: {error}"));
+    }
     if let Ok(Some(secret)) = store.load(&account.id) {
         if let Err(error) = client.invalidate(&secret.access_token, &secret.client_token) {
             warning = Some(format!("Ely.by was not told ({error}); the token was removed from this PC."));
@@ -543,14 +608,85 @@ pub fn sign_out<T: Transport>(client: &Client<T>, store: &dyn TokenStore, accoun
     warning
 }
 
-/// What the game is started with for an account that signed in.
+/// What the game is started with for an account that signed in: `msa` and
+/// the Minecraft token for Microsoft, `mojang` and the Yggdrasil token for
+/// Ely.by.
 pub fn launch_account(account: &Account, secret: &Secret) -> crate::launch::Account {
     crate::launch::Account {
         name: account.name.clone(),
         uuid: account.uuid_plain(),
         access_token: secret.access_token.clone(),
-        user_type: "mojang".into(),
+        user_type: if account.kind == AccountKind::Microsoft { "msa".into() } else { "mojang".into() },
     }
+}
+
+/* ------------------------------------------------------------ Microsoft */
+
+fn ms_secret(session: &crate::microsoft::McSession) -> Secret {
+    Secret {
+        access_token: session.access_token.clone(),
+        client_token: String::new(),
+        refresh_token: Some(session.refresh_token.clone()).filter(|t| !t.is_empty()),
+        expires_at: Some(session.expires_at),
+    }
+}
+
+/// Finishes a Microsoft sign-in once the device code was approved: the
+/// Xbox and Minecraft steps, then the refresh token goes to the store.
+pub fn ms_sign_in<T: Transport>(
+    ms: &crate::microsoft::Microsoft<T>,
+    store: &dyn TokenStore,
+    accounts: &Accounts,
+    tokens: &crate::microsoft::MsTokens,
+) -> std::result::Result<Account, AuthError> {
+    let session = ms.minecraft(tokens, crate::now())?;
+    let mut account = Account::microsoft(&session);
+    if let Some(existing) = accounts.same_as(&account) {
+        account.id = existing.id.clone();
+        account.added = existing.added;
+    }
+    store.save(&account.id, &ms_secret(&session)).map_err(|e| AuthError::Server {
+        status: 0,
+        message: format!("Signed in, but the token could not be saved: {e}"),
+    })?;
+    Ok(account)
+}
+
+/// Makes sure a Microsoft account can play: the saved Minecraft token while
+/// it has more than five minutes left, else a refresh through the whole
+/// chain. `ms` is `None` when no client ID is configured; then only a token
+/// that is still good can be used.
+pub fn ms_check<T: Transport>(
+    ms: Option<&crate::microsoft::Microsoft<T>>,
+    store: &dyn TokenStore,
+    account: &Account,
+    now: i64,
+) -> std::result::Result<Checked, AuthError> {
+    let secret = store
+        .load(&account.id)
+        .map_err(|e| AuthError::Server { status: 0, message: format!("The saved sign-in could not be read: {e}") })?
+        .ok_or(AuthError::Expired)?;
+    if secret.expires_at.is_some_and(|at| at - 300 > now) {
+        return Ok(Checked { secret, profile: None, unchecked: None });
+    }
+    let refresh = secret.refresh_token.clone().unwrap_or_default();
+    let Some(ms) = ms.filter(|_| !refresh.is_empty()) else {
+        return Err(AuthError::Expired);
+    };
+    let session = match ms.refresh(&refresh).and_then(|tokens| ms.minecraft(&tokens, now)) {
+        Ok(session) => session,
+        Err(AuthError::Expired) => {
+            let _ = store.delete(&account.id);
+            return Err(AuthError::Expired);
+        }
+        Err(other) => return Err(other),
+    };
+    let fresh = ms_secret(&session);
+    store.save(&account.id, &fresh).map_err(|e| AuthError::Server {
+        status: 0,
+        message: format!("The refreshed token could not be saved: {e}"),
+    })?;
+    Ok(Checked { secret: fresh, profile: Some((session.name, session.uuid)), unchecked: None })
 }
 
 /// The JVM switches that point the game at Ely.by. `metadata` is Ely.by's
@@ -656,14 +792,48 @@ mod tests {
         assert_eq!(kind, AccountKind::ElyBy);
     }
 
+    /// state.json written by 0.5.1 to 0.5.4 (offline, elyby, tlauncher) still
+    /// reads, and the new kinds have names of their own.
+    #[test]
+    fn old_kinds_and_new_kinds() {
+        let old = r#"{"list":[
+            {"id":"a","kind":"offline","name":"Alex","uuid":"u1"},
+            {"id":"b","kind":"elyby","name":"Erick","uuid":"u2","login":"me@ely.by","needs_sign_in":true,"added":5},
+            {"id":"c","kind":"tlauncher","name":"Dream","uuid":"u3","last_used":7}
+        ],"active":"b","client_token":"ct"}"#;
+        let accounts: Accounts = serde_json::from_str(old).unwrap();
+        let kinds: Vec<AccountKind> = accounts.list.iter().map(|a| a.kind).collect();
+        assert_eq!(kinds, vec![AccountKind::Offline, AccountKind::ElyBy, AccountKind::TLauncher]);
+        assert_eq!(accounts.active().unwrap().login, "me@ely.by");
+        assert!(accounts.active().unwrap().needs_sign_in);
+        for (kind, name) in [
+            (AccountKind::Offline, "offline"),
+            (AccountKind::Microsoft, "microsoft"),
+            (AccountKind::ElyBy, "elyby"),
+            (AccountKind::TLauncher, "tlauncher"),
+            (AccountKind::Horizon, "horizon"),
+        ] {
+            assert_eq!(serde_json::to_string(&kind).unwrap(), format!("\"{name}\""));
+        }
+        assert_eq!(AccountKind::ALL.len(), 5);
+        assert!(AccountKind::Microsoft.signs_in() && AccountKind::ElyBy.signs_in());
+        assert!(!AccountKind::TLauncher.signs_in() && !AccountKind::Horizon.signs_in());
+        // an old token file (no refresh token) still reads
+        let secret: Secret = serde_json::from_str(r#"{"accessToken":"t","clientToken":"c"}"#).unwrap();
+        assert_eq!(secret.refresh_token, None);
+        assert!(!serde_json::to_string(&secret).unwrap().contains("refreshToken"));
+    }
+
     #[test]
     fn file_store() {
         let dir = temp("file");
         let store = FileStore::new(&dir);
         assert_eq!(store.load("a").unwrap(), None);
-        let secret = Secret { access_token: "tok".into(), client_token: "ct".into() };
+        let secret = Secret { access_token: "tok".into(), client_token: "ct".into(), ..Default::default() };
         store.save("a", &secret).unwrap();
-        store.save("b", &Secret { access_token: "other".into(), client_token: "ct".into() }).unwrap();
+        store
+            .save("b", &Secret { access_token: "other".into(), client_token: "ct".into(), ..Default::default() })
+            .unwrap();
         assert_eq!(store.load("a").unwrap(), Some(secret.clone()));
         // a second store on the same file sees it (a restart)
         assert_eq!(FileStore::new(&dir).load("a").unwrap(), Some(secret));
@@ -703,7 +873,7 @@ mod tests {
     fn layered_falls_back_to_the_file() {
         let dir = temp("layered");
         let store = Layered::new(Box::new(Broken), FileStore::new(&dir));
-        let secret = Secret { access_token: "tok".into(), client_token: "ct".into() };
+        let secret = Secret { access_token: "tok".into(), client_token: "ct".into(), ..Default::default() };
         store.save("a", &secret).unwrap();
         assert_eq!(store.load("a").unwrap(), Some(secret));
         assert!(store.delete("a").is_err(), "the broken half reports");
@@ -759,7 +929,9 @@ mod tests {
         ]);
         let client = Client::new(ELY_AUTH, &mock);
         assert_eq!(check(&client, &store, &account), Err(AuthError::Expired), "no token at all");
-        store.save(&account.id, &Secret { access_token: "old".into(), client_token: "ct".into() }).unwrap();
+        store
+            .save(&account.id, &Secret { access_token: "old".into(), client_token: "ct".into(), ..Default::default() })
+            .unwrap();
 
         let ok = check(&client, &store, &account).unwrap();
         assert_eq!(ok.secret.access_token, "old");
@@ -784,7 +956,7 @@ mod tests {
         let dir = temp("signout");
         let store = FileStore::new(&dir);
         let account = Account { kind: AccountKind::ElyBy, ..Account::offline("ErickSkrauch") };
-        let secret = Secret { access_token: "tok".into(), client_token: "ct".into() };
+        let secret = Secret { access_token: "tok".into(), client_token: "ct".into(), ..Default::default() };
         let mock = Mock::new(vec![Ok((200, "")), Err("offline")]);
         let client = Client::new(ELY_AUTH, &mock);
         store.save(&account.id, &secret).unwrap();
@@ -797,10 +969,90 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    const XBL: &str = r#"{"Token":"xbl","DisplayClaims":{"xui":[{"uhs":"77"}]}}"#;
+    const XSTS: &str = r#"{"Token":"xsts","DisplayClaims":{"xui":[{"uhs":"77"}]}}"#;
+    const MC: &str = r#"{"access_token":"mc.one","expires_in":86400}"#;
+    const MC2: &str = r#"{"access_token":"mc.two","expires_in":86400}"#;
+    const OWNED: &str = r#"{"items":[{"name":"game_minecraft"}]}"#;
+    const PROFILE: &str = r#"{"id":"069a79f444e94726a5befca90e38aaf5","name":"Notch"}"#;
+
+    #[test]
+    fn microsoft_sign_in_check_and_sign_out() {
+        use crate::microsoft::{Microsoft, MsTokens};
+        let dir = temp("ms");
+        let store = FileStore::new(&dir);
+        let mut accounts = Accounts::default();
+        accounts.ensure("Player");
+        let mock = Mock::new(vec![
+            // sign-in chain
+            Ok((200, XBL)),
+            Ok((200, XSTS)),
+            Ok((200, MC)),
+            Ok((200, OWNED)),
+            Ok((200, PROFILE)),
+            // refresh, then the chain again
+            Ok((200, r#"{"access_token":"ms.2","refresh_token":"r.2"}"#)),
+            Ok((200, XBL)),
+            Ok((200, XSTS)),
+            Ok((200, MC2)),
+            Ok((200, OWNED)),
+            Ok((200, PROFILE)),
+            // a refresh token Microsoft no longer takes
+            Ok((400, r#"{"error":"invalid_grant"}"#)),
+        ]);
+        let ms = Microsoft::new("client", &mock);
+        let tokens = MsTokens { access_token: "ms.1".into(), refresh_token: "r.1".into() };
+        let account = ms_sign_in(&ms, &store, &accounts, &tokens).unwrap();
+        assert_eq!(account.kind, AccountKind::Microsoft);
+        assert_eq!(account.name, "Notch");
+        let id = accounts.add(account.clone());
+        let saved = store.load(&id).unwrap().unwrap();
+        assert_eq!(saved.access_token, "mc.one");
+        assert_eq!(saved.refresh_token.as_deref(), Some("r.1"));
+        let expires = saved.expires_at.unwrap();
+
+        // still good: no network at all
+        let now = expires - 3600;
+        assert_eq!(ms_check(Some(&ms), &store, &account, now).unwrap().secret.access_token, "mc.one");
+        assert_eq!(mock.sent().len(), 5);
+        // expired: refreshed through the chain
+        let later = expires + 10;
+        let fresh = ms_check(Some(&ms), &store, &account, later).unwrap();
+        assert_eq!(fresh.secret.access_token, "mc.two");
+        assert_eq!(fresh.profile.unwrap().0, "Notch");
+        assert_eq!(store.load(&id).unwrap().unwrap().refresh_token.as_deref(), Some("r.2"));
+        assert_eq!(mock.sent()[5].1["refresh_token"], "r.1");
+        // no client ID: an expired token cannot be refreshed
+        let none: Option<&Microsoft<&Mock>> = None;
+        assert_eq!(ms_check(none, &store, &account, later + 999_999), Err(AuthError::Expired));
+        // refused refresh: the token is forgotten
+        assert_eq!(ms_check(Some(&ms), &store, &account, later + 999_999), Err(AuthError::Expired));
+        assert_eq!(store.load(&id).unwrap(), None);
+
+        // launch as msa, no injector
+        let secret = Secret { access_token: "mc".into(), ..Default::default() };
+        let launch = launch_account(&account, &secret);
+        assert_eq!(launch.user_type, "msa");
+        assert_eq!(launch.access_token, "mc");
+        assert_eq!(launch.uuid, "069a79f444e94726a5befca90e38aaf5");
+
+        // sign out: no Ely.by call, the token goes
+        store.save(&id, &secret).unwrap();
+        let ely = Mock::new(vec![]);
+        let client = Client::new(ELY_AUTH, &ely);
+        assert_eq!(sign_out(&client, &store, &account), None);
+        assert!(ely.sent().is_empty());
+        assert_eq!(store.load(&id).unwrap(), None);
+        // the same profile signing in again keeps its row
+        let again = Account { id: "other".into(), ..account.clone() };
+        assert_eq!(accounts.same_as(&again).map(|a| a.id.clone()), Some(id));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn launch_args() {
         let account = Account { kind: AccountKind::ElyBy, ..Account::offline("Steve") };
-        let secret = Secret { access_token: "jwt".into(), client_token: "ct".into() };
+        let secret = Secret { access_token: "jwt".into(), client_token: "ct".into(), ..Default::default() };
         let launch = launch_account(&account, &secret);
         assert_eq!(launch.uuid.len(), 32);
         assert_eq!(launch.access_token, "jwt");

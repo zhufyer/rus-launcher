@@ -76,8 +76,20 @@ impl AddAccountState {
         }
     }
 
+    /// Shows a sign-in error: Ely.by's two-factor prompt opens the code
+    /// field, a wrong password or code marks the password.
+    pub fn apply_error(&mut self, error: &rus_core::yggdrasil::AuthError) {
+        use rus_core::yggdrasil::AuthError;
+        if *error == AuthError::TwoFactorRequired {
+            self.need_totp = true;
+        }
+        self.password_error = matches!(error, AuthError::WrongTwoFactor | AuthError::WrongCredentials);
+        self.error = Some(error.to_string());
+    }
+
     pub fn again(account: &Account) -> Self {
-        let mut state = Self::new(AccountKind::ElyBy);
+        let kind = if account.kind == AccountKind::Microsoft { AccountKind::Microsoft } else { AccountKind::ElyBy };
+        let mut state = Self::new(kind);
         state.login = if account.login.is_empty() { account.name.clone() } else { account.login.clone() };
         state.again = Some(account.name.clone());
         state
@@ -173,8 +185,11 @@ pub fn show(app: &mut App, ctx: &Context) {
     });
     let (width, title): (f32, &str) = match &modal {
         Modal::NewInstance(_) => (1080.0, "New instance"),
-        Modal::AddAccount(s) if s.again.is_some() => (560.0, "Sign in to Ely.by again"),
-        Modal::AddAccount(_) => (560.0, "Add account"),
+        Modal::AddAccount(s) if s.again.is_some() && s.kind == AccountKind::Microsoft => {
+            (600.0, "Sign in to Microsoft again")
+        }
+        Modal::AddAccount(s) if s.again.is_some() => (600.0, "Sign in to Ely.by again"),
+        Modal::AddAccount(_) => (600.0, "Add account"),
         Modal::Edit(_) => (760.0, "Edit instance"),
         Modal::Dependencies { .. } => (560.0, "Also install"),
         Modal::ModDetails { .. } => (860.0, ""),
@@ -314,20 +329,53 @@ fn footer(ui: &mut Ui, left: Option<&str>, buttons: &[Button<'_>]) -> Option<usi
 
 /* ---------------------------------------------------------- add account */
 
+/// The five kinds side by side, each with its service icon.
+fn kind_tiles(app: &mut App, ui: &mut Ui, s: &mut AddAccountState, busy: bool) {
+    let ms_ready = crate::accounts::ms_client_id(app).is_some();
+    let gap = 8.0;
+    let n = AccountKind::ALL.len() as f32;
+    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 88.0), Sense::hover());
+    let w = (row.width() - gap * (n - 1.0)) / n;
+    for (i, kind) in AccountKind::ALL.into_iter().enumerate() {
+        let rect =
+            Rect::from_min_size(Pos2::new(row.left() + i as f32 * (w + gap), row.top()), Vec2::new(w, row.height()));
+        let response = ui.interact(rect, Id::new(("account-kind", i)), Sense::click());
+        let hover = ui.ctx().animate_bool_with_time(response.id.with("h"), response.hovered() && !busy, D_FAST);
+        let on = s.kind == kind;
+        let dim = kind == AccountKind::Microsoft && !ms_ready;
+        ui.painter().rect_filled(rect, radius(R_MD), if on { ACCENT_TINT } else { mix(BG_3, BG_4, hover) });
+        ui.painter().rect_stroke(
+            rect,
+            radius(R_MD),
+            if on { egui::Stroke::new(1.5_f32, alpha(ACCENT, 0.8)) } else { line(LINE_2) },
+            StrokeKind::Inside,
+        );
+        let icon = Rect::from_center_size(Pos2::new(rect.center().x, rect.top() + 26.0), Vec2::splat(28.0));
+        crate::ui::paint_kind_icon(app, ui, icon, kind, dim);
+        let color = if dim { TEXT_3 } else { TEXT_1 };
+        let g = widgets::galley_line(ui, kind.label(), semibold(13.5), color, w - 8.0);
+        ui.painter().galley(Pos2::new(rect.center().x - g.size().x / 2.0, rect.top() + 48.0), g, color);
+        let tag = if dim { "Coming soon" } else { kind.tagline() };
+        let g = widgets::galley_line(ui, tag, caption(), if dim { TEXT_4 } else { TEXT_3 }, w - 8.0);
+        ui.painter().galley(Pos2::new(rect.center().x - g.size().x / 2.0, rect.top() + 66.0), g, TEXT_3);
+        let tip = if dim { rus_core::microsoft::UNAVAILABLE } else { kind.about() };
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked() && !busy {
+            s.kind = kind;
+            s.error = None;
+            s.password_error = false;
+        }
+    }
+}
+
 fn add_account(app: &mut App, ui: &mut Ui, s: &mut AddAccountState, act: &mut Act) {
     let busy = app.services.accounts.sign_in.busy();
+    let ms_client = crate::accounts::ms_client_id(app);
+    let horizon_here = rus_core::horizon::available_here();
+    let horizon_installed = app.services.horizon.installed.is_some();
     let mut submit = false;
     modal_body(ui, |ui| {
         if s.again.is_none() {
-            let index = AccountKind::ALL.iter().position(|k| *k == s.kind).unwrap_or(0);
-            let labels: Vec<&str> = AccountKind::ALL.iter().map(|k| k.label()).collect();
-            if let Some(i) = widgets::segmented(ui, Id::new("account-kind"), &labels, index) {
-                if !busy {
-                    s.kind = AccountKind::ALL[i];
-                    s.error = None;
-                    s.password_error = false;
-                }
-            }
+            kind_tiles(app, ui, s, busy);
             ui.add_space(14.0);
         }
         widgets::para(ui, s.kind.about(), small(), TEXT_2);
@@ -360,17 +408,53 @@ fn add_account(app: &mut App, ui: &mut Ui, s: &mut AddAccountState, act: &mut Ac
                     widgets::notice(
                         ui,
                         Tone::Info,
-                        "No TLauncher password here.",
-                        "TLauncher has no sign-in that other launchers may use, so Rus Launcher never asks for your TLauncher password. You play offline as this nickname and wear the skin uploaded to TLauncher for it. Offline-mode servers let you in; servers that check TLauncher or Microsoft logins do not.",
+                        "Nickname only, offline servers.",
+                        "TLauncher has no sign-in that other launchers may use, so Rus Launcher never asks for your TLauncher password. You play offline as this nickname, wearing the skin uploaded to TLauncher for it and the cape you pick under Settings > Skin. Offline-mode servers let you in; servers that check TLauncher or Microsoft logins do not.",
                         None,
                     );
                 } else {
                     widgets::para(
                         ui,
-                        "Offline accounts wear the skin picked under Settings > Skin.",
+                        "Offline accounts wear the skin and cape picked under Settings > Skin.",
                         caption(),
                         TEXT_3,
                     );
+                }
+            }
+            AccountKind::Microsoft => microsoft_body(app, ui, s, ms_client.is_some(), busy),
+            AccountKind::Horizon => {
+                if !horizon_here {
+                    widgets::notice(
+                        ui,
+                        Tone::Warning,
+                        "Horizon publishes no launcher for this computer.",
+                        "Windows (x64, ARM64), macOS and Linux x86-64 are supported.",
+                        None,
+                    );
+                } else {
+                    let accounts = app.services.horizon.accounts.clone().unwrap_or_default();
+                    let (title, text) = match (horizon_installed, accounts.is_empty()) {
+                        (true, false) => (
+                            "Horizon's launcher is signed in.".to_string(),
+                            format!(
+                                "{}. Horizon instances play with this Microsoft account. Sign in again to add another.",
+                                accounts.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")
+                            ),
+                        ),
+                        (true, true) => (
+                            "Horizon's launcher signs you in.".to_string(),
+                            "It shows a Microsoft code to enter at microsoft.com/link. Rus Launcher never sees your password or token; the account stays in Horizon's launcher and plays Horizon instances only.".to_string(),
+                        ),
+                        (false, _) => (
+                            "Horizon's launcher is not installed yet.".to_string(),
+                            "Install it under Settings > Horizon (from Horizon's GitHub releases, signature checked). Its own Microsoft sign-in then plays your Horizon instances.".to_string(),
+                        ),
+                    };
+                    widgets::notice(ui, Tone::Info, &title, &text, None);
+                }
+                ui.add_space(10.0);
+                if Button::ghost("playhorizon.dev").icon(Icon::External).size(Size::Sm).show(ui).clicked() {
+                    let _ = rus_core::paths::open(rus_core::horizon::WEBSITE);
                 }
             }
             AccountKind::ElyBy => {
@@ -385,12 +469,19 @@ fn add_account(app: &mut App, ui: &mut Ui, s: &mut AddAccountState, act: &mut Ac
                     ui.add_space(14.0);
                 }
                 widgets::overline_label(ui, "E-mail or nickname");
+                let before = s.login.clone();
                 Field::new(&mut s.login, Id::new("ely-login"))
                     .hint("you@example.com")
                     .icon(Icon::User)
                     .width(width)
                     .height(44.0)
                     .show(ui);
+                if s.login != before {
+                    // another account: its two-factor state is its own
+                    s.need_totp = false;
+                    s.totp.clear();
+                    s.error = None;
+                }
                 ui.add_space(12.0);
                 widgets::overline_label(ui, "Password");
                 let before = s.password.clone();
@@ -434,11 +525,7 @@ fn add_account(app: &mut App, ui: &mut Ui, s: &mut AddAccountState, act: &mut Ac
                     ui.add_space(10.0);
                 }
                 if let Some(error) = s.error.clone().filter(|_| !busy) {
-                    let tone = if s.need_totp && s.totp.is_empty() { Tone::Warning } else { Tone::Danger };
-                    let title = match tone {
-                        Tone::Warning => "Two-factor code needed.",
-                        _ => "Could not sign in.",
-                    };
+                    let (tone, title) = error_look(s);
                     widgets::notice(ui, tone, title, &error, None);
                     ui.add_space(10.0);
                 }
@@ -468,20 +555,29 @@ fn add_account(app: &mut App, ui: &mut Ui, s: &mut AddAccountState, act: &mut Ac
         AccountKind::ElyBy => {
             !s.login.trim().is_empty() && !s.password.is_empty() && (!s.need_totp || !s.totp.is_empty())
         }
-        _ => !s.name.trim().is_empty(),
+        AccountKind::Microsoft => ms_client.is_some(),
+        AccountKind::Horizon => horizon_here,
+        AccountKind::Offline | AccountKind::TLauncher => !s.name.trim().is_empty(),
     };
     let main = match s.kind {
         AccountKind::ElyBy => "Sign in",
-        _ => "Add account",
+        AccountKind::Microsoft if busy => "Waiting for Microsoft",
+        AccountKind::Microsoft => "Sign in with Microsoft",
+        AccountKind::Horizon if horizon_installed => "Sign in with Horizon",
+        AccountKind::Horizon => "Open Settings > Horizon",
+        AccountKind::Offline | AccountKind::TLauncher => "Add account",
     };
     let left = match s.kind {
         AccountKind::ElyBy => "Ely.by is a free skin system with its own accounts.",
-        AccountKind::TLauncher => "Skin from TLauncher; plays offline.",
+        AccountKind::TLauncher => "Nickname only, offline servers.",
         AccountKind::Offline => "No sign-in needed.",
+        AccountKind::Microsoft if ms_client.is_none() => rus_core::microsoft::UNAVAILABLE,
+        AccountKind::Microsoft => "You sign in at microsoft.com; no password here.",
+        AccountKind::Horizon => "Horizon is made by the Horizon Team (LGPL-3.0).",
     };
     let clicked = footer(ui, Some(left), &[Button::new("Cancel"), Button::primary(main).enabled(ready).busy(busy)]);
     if clicked == Some(0) {
-        app.services.accounts.sign_in.cancel();
+        crate::accounts::cancel_sign_in(app);
         *act = Act::Close;
         return;
     }
@@ -493,12 +589,117 @@ fn add_account(app: &mut App, ui: &mut Ui, s: &mut AddAccountState, act: &mut Ac
                 let totp = s.need_totp.then(|| s.totp.clone());
                 crate::accounts::start_sign_in(app, s.login.trim().to_string(), s.password.clone(), totp);
             }
+            AccountKind::Microsoft => {
+                s.error = None;
+                crate::accounts::start_ms_sign_in(app);
+            }
+            AccountKind::Horizon => {
+                if horizon_installed {
+                    app.open_modal(Modal::HorizonSignIn { instance: None });
+                    services::horizon_sign_in(app);
+                } else {
+                    *act = Act::Close;
+                    app.go(Page::Settings(crate::app::SettingsSection::Horizon));
+                }
+            }
             kind => match crate::accounts::add_local(app, kind, &s.name) {
                 Ok(()) => *act = Act::Close,
                 Err(error) => s.error = Some(error),
             },
         }
     }
+}
+
+/// The tone and title of an Ely.by sign-in error.
+fn error_look(s: &AddAccountState) -> (Tone, &'static str) {
+    if s.need_totp && s.totp.is_empty() {
+        (Tone::Warning, "Two-factor code needed.")
+    } else {
+        (Tone::Danger, "Could not sign in.")
+    }
+}
+
+fn microsoft_body(app: &mut App, ui: &mut Ui, s: &mut AddAccountState, available: bool, busy: bool) {
+    if !available {
+        widgets::notice(
+            ui,
+            Tone::Info,
+            rus_core::microsoft::UNAVAILABLE,
+            "Microsoft sign-in needs an Azure app that Mojang has approved for Minecraft. Rus Launcher has applied for its own and will never borrow another launcher's. Until then, play with Ely.by, TLauncher or an offline account; Horizon instances sign in with Microsoft through Horizon's own launcher.",
+            None,
+        );
+        return;
+    }
+    if let Some(name) = &s.again {
+        widgets::notice(
+            ui,
+            Tone::Warning,
+            &format!("The sign-in for {name} has expired."),
+            "Sign in with Microsoft once more to keep playing online.",
+            None,
+        );
+        ui.add_space(14.0);
+    }
+    match app.services.accounts.device_code().filter(|_| busy) {
+        Some(code) => {
+            widgets::overline_label(ui, "Your code");
+            let g = widgets::galley_spaced(ui, &code.user_code, semibold(30.0), TEXT_1, f32::INFINITY, 4.0);
+            let (r, _) = ui.allocate_exact_size(g.size() + Vec2::new(0.0, 8.0), Sense::hover());
+            ui.painter().galley(r.min, g, TEXT_1);
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if Button::primary("Open microsoft.com/link").icon(Icon::External).show(ui).clicked() {
+                    let _ = rus_core::paths::open(&code.verification_uri);
+                }
+                if Button::new("Copy code").icon(Icon::Copy).show(ui).clicked() {
+                    ui.ctx().copy_text(code.user_code.clone());
+                    app.toast("Code copied", &code.user_code);
+                }
+            });
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                widgets::spinner(ui.painter(), r, ACCENT, ui.input(|i| i.time));
+                widgets::para(
+                    ui,
+                    "Enter the code at microsoft.com/link. This window finishes by itself.",
+                    small(),
+                    TEXT_2,
+                );
+            });
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        }
+        None if busy => {
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                widgets::spinner(ui.painter(), r, ACCENT, ui.input(|i| i.time));
+                let stage = app.services.accounts.sign_in.progress().map(|p| p.stage()).unwrap_or_default();
+                let text =
+                    if stage.is_empty() { "Asking Microsoft for a code…".to_string() } else { format!("{stage}…") };
+                widgets::para(ui, &text, small(), TEXT_2);
+            });
+            ui.ctx().request_repaint();
+        }
+        None => {
+            widgets::para(
+                ui,
+                "Rus Launcher asks Microsoft for a short code. You enter it at microsoft.com/link and sign in there; your password never reaches the launcher. Then Xbox Live and Minecraft confirm that the account owns Java Edition.",
+                small(),
+                TEXT_3,
+            );
+            if let Some(error) = s.error.clone() {
+                ui.add_space(12.0);
+                widgets::notice(ui, Tone::Danger, "Could not sign in.", &error, None);
+            }
+        }
+    }
+    ui.add_space(12.0);
+    widgets::para(
+        ui,
+        &format!("The sign-in token is kept: {}", app.services.accounts.tokens.describe()),
+        caption(),
+        TEXT_3,
+    );
 }
 
 /* --------------------------------------------------------- new instance */
@@ -811,18 +1012,10 @@ fn version_pick(app: &mut App, ui: &mut Ui, s: &mut NewState, releases: &[String
         let g = widgets::galley(ui, art.name, body(), TEXT_3, f32::INFINITY);
         painter.galley(Pos2::new(rect.left() + 56.0 + vw, rect.center().y - g.size().y / 2.0), g, TEXT_3);
         let have = installed_versions.iter().any(|x| x == *v);
-        let (label, color) = if have { ("In your library", SUCCESS) } else { ("Downloads on first play", TEXT_2) };
-        let size = widgets::chip_size(ui, label, false);
+        let label = if have { "In your library" } else { "Downloads on first play" };
+        let size = widgets::chip_size(ui, label, have);
         let chip = Rect::from_min_size(Pos2::new(rect.right() - 12.0 - size.x, rect.center().y - size.y / 2.0), size);
-        widgets::chip_at(
-            ui,
-            chip,
-            label,
-            None,
-            if have { alpha(SUCCESS, 0.12) } else { BG_3 },
-            if have { alpha(SUCCESS, 0.4) } else { LINE_2 },
-            color,
-        );
+        widgets::chip_at(ui, chip, label, have.then_some(SUCCESS), BG_3, LINE_2, TEXT_2);
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             s.version = Some((*v).clone());
         }
@@ -1749,5 +1942,39 @@ mod tests {
         let text =
             markdown_to_text("# Title\n\n**Bold** and a [link](https://x).\n\n- one\n- two\n<img src=x>\n![pic](x)");
         assert_eq!(text, "Title\n\nBold and a link.\n\n• one\n• two");
+    }
+
+    #[test]
+    fn sign_in_errors_reach_the_form() {
+        use rus_core::yggdrasil::AuthError;
+        let mut form = AddAccountState::new(AccountKind::ElyBy);
+        form.apply_error(&AuthError::WrongCredentials);
+        assert!(form.password_error && !form.need_totp);
+        assert_eq!(error_look(&form).1, "Could not sign in.");
+        assert_eq!(form.error.as_deref(), Some("Wrong login or password."));
+        // the 2FA prompt opens the code field and is a warning, not a failure
+        form.apply_error(&AuthError::TwoFactorRequired);
+        assert!(form.need_totp && !form.password_error);
+        assert_eq!(error_look(&form), (Tone::Warning, "Two-factor code needed."));
+        form.totp = "000000".into();
+        form.apply_error(&AuthError::WrongTwoFactor);
+        assert!(form.need_totp && form.password_error);
+        assert_eq!(error_look(&form).1, "Could not sign in.");
+        // no network: the form stays as typed, the password is not blamed
+        form.apply_error(&AuthError::Network("timed out".into()));
+        assert!(!form.password_error && form.need_totp);
+        assert!(form.error.as_deref().unwrap().contains("Could not reach"));
+    }
+
+    #[test]
+    fn signing_in_again_keeps_the_kind() {
+        let mut account = Account::offline("Notch");
+        account.kind = AccountKind::Microsoft;
+        assert_eq!(AddAccountState::again(&account).kind, AccountKind::Microsoft);
+        account.kind = AccountKind::ElyBy;
+        account.login = "me@ely.by".into();
+        let form = AddAccountState::again(&account);
+        assert_eq!(form.kind, AccountKind::ElyBy);
+        assert_eq!(form.login, "me@ely.by");
     }
 }

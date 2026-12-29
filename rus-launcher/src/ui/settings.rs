@@ -1,4 +1,4 @@
-//! Settings: Account & skin, Game, Java, Launcher, Horizon, About.
+//! Settings: Accounts, Skin, Cosmetics, Game, Java, Launcher, Horizon, About.
 
 use egui::{Color32, Id, Pos2, Rect, Sense, StrokeKind, Ui, Vec2};
 use rus_core::settings::SkinSource;
@@ -22,13 +22,14 @@ pub fn show(app: &mut App, ui: &mut Ui, section: SettingsSection) {
     let mut nav_ui =
         ui.new_child(egui::UiBuilder::new().max_rect(nav).layout(egui::Layout::top_down(egui::Align::Min)));
     nav_ui.add_space(34.0);
-    let g = widgets::galley(&nav_ui, "Settings", h1(), TEXT_1, f32::INFINITY);
+    let g = widgets::galley(&nav_ui, "SETTINGS", h1(), TEXT_1, f32::INFINITY);
     let (r, _) = nav_ui.allocate_exact_size(g.size() + Vec2::new(0.0, 22.0), Sense::hover());
     nav_ui.painter().galley(r.min, g, TEXT_1);
     for s in SettingsSection::ALL {
         let icon = match s {
             SettingsSection::Accounts => Icon::User,
             SettingsSection::Skin => Icon::Image,
+            SettingsSection::Cosmetics => Icon::Sparkle,
             SettingsSection::Game => Icon::Cube,
             SettingsSection::Java => Icon::Cup,
             SettingsSection::Launcher => Icon::Sliders,
@@ -71,8 +72,10 @@ pub fn show(app: &mut App, ui: &mut Ui, section: SettingsSection) {
         }
         nav_ui.add_space(4.0);
     }
+    // the scroll area reaches 14 px past the content so its bar sits in the gutter
+    let scroll = Rect::from_min_max(body.min, body.max + Vec2::new(14.0, 0.0));
     let mut body_ui =
-        ui.new_child(egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)));
+        ui.new_child(egui::UiBuilder::new().max_rect(scroll).layout(egui::Layout::top_down(egui::Align::Min)));
     egui::ScrollArea::vertical().id_salt(("settings", section.label())).auto_shrink([false, false]).show(
         &mut body_ui,
         |ui| {
@@ -81,6 +84,7 @@ pub fn show(app: &mut App, ui: &mut Ui, section: SettingsSection) {
             match section {
                 SettingsSection::Accounts => accounts(app, ui),
                 SettingsSection::Skin => account(app, ui),
+                SettingsSection::Cosmetics => crate::ui::cosmetics::show(app, ui),
                 SettingsSection::Game => game(app, ui),
                 SettingsSection::Java => java(app, ui),
                 SettingsSection::Launcher => launcher(app, ui),
@@ -151,13 +155,22 @@ fn accounts(app: &mut App, ui: &mut Ui) {
                 ui.horizontal(|ui| {
                     let (face, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
                     crate::ui::paint_avatar(app, ui, face, account);
+                    // the service icon on the corner of the face
+                    let corner = Rect::from_min_size(face.right_bottom() - Vec2::splat(16.0), Vec2::splat(18.0));
+                    ui.painter().rect_filled(corner.expand(2.0), radius(R_SM), if on { BG_3 } else { BG_2 });
+                    crate::ui::paint_kind_icon(app, ui, corner, account.kind, false);
                     ui.add_space(12.0);
                     ui.vertical(|ui| {
                         ui.set_width(ui.available_width() * 0.5);
                         ui.horizontal(|ui| {
                             widgets::para(ui, &account.name, semibold(16.0), TEXT_1);
-                            let (r, _) = ui.allocate_exact_size(Vec2::new(90.0, 20.0), Sense::hover());
-                            crate::ui::shell::kind_badge(ui, Pos2::new(r.left() + 4.0, r.top() + 1.0), account.kind);
+                            let (r, _) = ui.allocate_exact_size(Vec2::new(110.0, 20.0), Sense::hover());
+                            crate::ui::shell::kind_badge(
+                                app,
+                                ui,
+                                Pos2::new(r.left() + 4.0, r.top() + 1.0),
+                                account.kind,
+                            );
                         });
                         let state = match account.kind {
                             AccountKind::ElyBy if account.needs_sign_in => {
@@ -167,8 +180,16 @@ fn accounts(app: &mut App, ui: &mut Ui) {
                                 "Signed in{}.",
                                 if account.login.is_empty() { String::new() } else { format!(" as {}", account.login) }
                             ),
-                            AccountKind::TLauncher => "TLauncher nickname and skin. Plays offline.".into(),
-                            AccountKind::Offline => "Offline name. Skin from Settings > Skin.".into(),
+                            AccountKind::Microsoft if account.needs_sign_in => {
+                                "The saved sign-in expired. Sign in with Microsoft again to play online.".to_string()
+                            }
+                            AccountKind::Microsoft => "Signed in with Microsoft. Skin and cape from Mojang.".into(),
+                            AccountKind::TLauncher => {
+                                "Nickname only, offline servers. TLauncher skin, cape from Settings > Skin.".into()
+                            }
+                            AccountKind::Offline | AccountKind::Horizon => {
+                                "Offline name. Skin and cape from Settings > Skin.".into()
+                            }
                         };
                         let color = if account.needs_sign_in { WARNING } else { TEXT_3 };
                         widgets::para(ui, &state, small(), color);
@@ -205,33 +226,88 @@ fn accounts(app: &mut App, ui: &mut Ui) {
         }
         None => {}
     }
+    // Horizon's accounts live in Horizon's launcher; they are shown, not kept
+    if rus_core::horizon::available_here()
+        && app.services.horizon.accounts.is_none()
+        && app.services.horizon.installed.is_some()
+        && !app.services.horizon_job.busy()
+    {
+        services::horizon_refresh(app);
+    }
+    for horizon in app.services.horizon.accounts.clone().unwrap_or_default() {
+        egui::Frame::NONE
+            .fill(BG_2)
+            .stroke(line(LINE_1))
+            .corner_radius(radius(R_LG))
+            .inner_margin(egui::Margin::symmetric(18, 14))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (face, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
+                    crate::ui::paint_kind_icon(app, ui, face, AccountKind::Horizon, false);
+                    ui.add_space(12.0);
+                    ui.vertical(|ui| {
+                        ui.set_width(ui.available_width() * 0.5);
+                        ui.horizontal(|ui| {
+                            widgets::para(ui, &horizon.name, semibold(16.0), TEXT_1);
+                            let (r, _) = ui.allocate_exact_size(Vec2::new(110.0, 20.0), Sense::hover());
+                            crate::ui::shell::kind_badge(
+                                app,
+                                ui,
+                                Pos2::new(r.left() + 4.0, r.top() + 1.0),
+                                AccountKind::Horizon,
+                            );
+                        });
+                        widgets::para(
+                            ui,
+                            "Microsoft account in Horizon's launcher. Plays Horizon instances.",
+                            small(),
+                            TEXT_3,
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if Button::ghost("Manage").size(Size::Sm).show(ui).clicked() {
+                            app.go(Page::Settings(SettingsSection::Horizon));
+                        }
+                        if horizon.selected {
+                            widgets::chip(ui, "Plays Horizon", Some(HORIZON));
+                        }
+                    });
+                });
+            });
+        ui.add_space(10.0);
+    }
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        for kind in [AccountKind::ElyBy, AccountKind::TLauncher, AccountKind::Offline] {
-            let label = match kind {
-                AccountKind::ElyBy => "Sign in with Ely.by",
-                AccountKind::TLauncher => "Add TLauncher nickname",
-                AccountKind::Offline => "Add offline account",
-            };
-            let button = if kind == AccountKind::ElyBy { Button::primary(label) } else { Button::new(label) };
-            if button.icon(Icon::Plus).show(ui).clicked() {
-                app.open_modal(crate::ui::modals::Modal::AddAccount(crate::ui::modals::AddAccountState::new(kind)));
-            }
-            ui.add_space(6.0);
+        if Button::primary("Add account").icon(Icon::Plus).show(ui).clicked() {
+            app.open_modal(crate::ui::modals::Modal::AddAccount(crate::ui::modals::AddAccountState::new(
+                AccountKind::ElyBy,
+            )));
         }
+        ui.add_space(6.0);
+        widgets::para(ui, "Offline, Microsoft, Ely.by, TLauncher or Horizon.", small(), TEXT_3);
     });
     ui.add_space(22.0);
+    let microsoft = if crate::accounts::ms_client_id(app).is_some() {
+        "The real Minecraft sign-in: a code you enter at microsoft.com/link, then Xbox Live and Minecraft. The game starts with your Minecraft token (msa), no injector; skins, capes and every online-mode server work. The refresh token is kept, so the next launch needs no code."
+    } else {
+        "Needs a Microsoft app approved by Mojang. Coming soon. Rus Launcher will not borrow another launcher's app. Horizon instances already sign in with Microsoft through Horizon's own launcher."
+    };
     group(ui, |ui| {
         widgets::para(ui, "How each account works", title(), TEXT_1);
         ui.add_space(8.0);
-        for (name, text) in [
-            ("Ely.by", "Signs in with your Ely.by e-mail or nickname and password (and your two-factor code if you use one) at authserver.ely.by. The game starts with authlib-injector pointed at Ely.by, so your Ely.by skin shows and online-mode servers that use Ely.by let you in. Before each launch the token is checked and refreshed."),
-            ("TLauncher", "TLauncher offers no sign-in that other launchers may use, so Rus Launcher does not ask for your TLauncher password. It plays offline under your TLauncher nickname and serves the skin uploaded to TLauncher through the local skin service."),
-            ("Offline", "Any name, the skin you pick under Settings > Skin. Single player and offline-mode servers."),
-            ("Microsoft", "Not available here: Microsoft sign-in needs an app registration Rus Launcher does not have. Horizon instances sign in with Horizon's own launcher."),
+        for (kind, text) in [
+            (AccountKind::Offline, "Local. Any name, the skin and cape you pick under Settings > Skin. Single player and offline-mode servers."),
+            (AccountKind::Microsoft, microsoft),
+            (AccountKind::ElyBy, "Signs in with your Ely.by e-mail or nickname and password (and your two-factor code if you use one) at authserver.ely.by. The game starts with authlib-injector pointed at Ely.by, so your Ely.by skin and cape show and online-mode servers that use Ely.by let you in. Before each launch the token is checked and refreshed."),
+            (AccountKind::TLauncher, "Nickname only, offline servers. TLauncher offers no sign-in that other launchers may use, so Rus Launcher does not ask for your TLauncher password. It plays offline under your TLauncher nickname and serves the skin uploaded to TLauncher, and the cape you pick, through the local skin service."),
+            (AccountKind::Horizon, "Horizon instances play through Horizon's own launcher, which signs in with Microsoft by itself. Its accounts are listed here; Rus Launcher never sees their password or token."),
         ] {
-            ui.horizontal_wrapped(|ui| {
-                widgets::para(ui, &format!("{name}:  "), semibold(13.0), TEXT_1);
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                crate::ui::paint_kind_icon(app, ui, r, kind, false);
+                ui.add_space(4.0);
+                widgets::para(ui, kind.label(), semibold(13.0), TEXT_1);
             });
             widgets::para(ui, text, small(), TEXT_3);
             ui.add_space(8.0);
@@ -244,16 +320,21 @@ fn account(app: &mut App, ui: &mut Ui) {
     heading(
         ui,
         "Skin",
-        "The skin offline accounts wear, and how it reaches the game. Ely.by and TLauncher accounts bring their own.",
+        "The skin and cape offline accounts wear, and how they reach the game. Ely.by, Microsoft and TLauncher accounts bring their own skin.",
     );
     let player = crate::accounts::active(app);
-    if player.kind != rus_core::accounts::AccountKind::Offline {
-        let text = format!(
-            "{} is a {} account, so it wears the skin uploaded to {}. Change it there; it shows here the next time you switch to it. The picker below is for offline accounts.",
-            player.name,
-            player.kind.label(),
-            player.kind.label()
-        );
+    if !matches!(player.kind, rus_core::accounts::AccountKind::Offline | rus_core::accounts::AccountKind::Horizon) {
+        let text = match player.kind {
+            rus_core::accounts::AccountKind::TLauncher => format!(
+                "{} is a TLauncher account, so it wears the skin uploaded to TLauncher. Change it there; it shows here the next time you switch to it. The skin picker below is for offline accounts; the cape below works for TLauncher too.",
+                player.name
+            ),
+            kind => format!(
+                "{} is a {} account, so it wears the skin and cape of that account. Change them there; they show here the next time you switch to it. The picker below is for offline accounts.",
+                player.name,
+                kind.label()
+            ),
+        };
         if widgets::notice(ui, Tone::Info, "This account brings its own skin.", &text, Some("Accounts")) {
             app.go(Page::Settings(SettingsSection::Accounts));
         }
@@ -279,6 +360,28 @@ fn account(app: &mut App, ui: &mut Ui) {
         }
         None => {
             widgets::para_at(ui, body_rect, "No skin yet", TEXT_3);
+        }
+    }
+    // the cape: hanging on the back when turned around, a flat card otherwise
+    if let Some(cape) = crate::ui::cape_texture(app) {
+        let unit = body_rect.width() / 16.0;
+        if app.settings_ui.back {
+            let on_back = Rect::from_min_size(
+                body_rect.min + Vec2::new(3.0 * unit, 8.0 * unit),
+                Vec2::new(10.0 * unit, 16.0 * unit),
+            );
+            ui.painter().add(
+                egui::epaint::Shadow { offset: [0, 6], blur: 14, spread: 0, color: Color32::from_black_alpha(110) }
+                    .as_shape(on_back, radius(2)),
+            );
+            egui::Image::new((cape.id(), on_back.size())).paint_at(ui, on_back);
+        } else {
+            let card = Rect::from_min_size(viewer.min + Vec2::new(16.0, 16.0), Vec2::new(40.0, 64.0));
+            ui.painter().rect_filled(card.expand(4.0), radius(R_SM), alpha(BG_1, 0.8));
+            ui.painter().rect_stroke(card.expand(4.0), radius(R_SM), line(LINE_2), StrokeKind::Inside);
+            egui::Image::new((cape.id(), card.size())).paint_at(ui, card);
+            let g = widgets::galley(ui, "Cape", caption(), TEXT_3, f32::INFINITY);
+            ui.painter().galley(Pos2::new(card.center().x - g.size().x / 2.0, card.bottom() + 6.0), g, TEXT_3);
         }
     }
     let turn = Rect::from_center_size(Pos2::new(viewer.right() - 30.0, viewer.top() + 30.0), Vec2::splat(34.0));
@@ -427,6 +530,7 @@ fn account(app: &mut App, ui: &mut Ui) {
         });
     }
     ui.add_space(16.0);
+    cape_section(app, ui, &player);
     group(ui, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
@@ -445,7 +549,7 @@ fn account(app: &mut App, ui: &mut Ui) {
                     }
                 }
                 let (text, color) = match (ready, app.services.injector.is_some()) {
-                    (Some(port), true) => (format!("127.0.0.1:{port} · injector ready"), SUCCESS),
+                    (Some(port), true) => (format!("127.0.0.1:{port} · injector ready"), TEXT_2),
                     (Some(port), false) => (format!("127.0.0.1:{port} · fetching injector…"), WARNING),
                     _ => ("Not running: pick a skin first".to_string(), TEXT_3),
                 };
@@ -453,6 +557,112 @@ fn account(app: &mut App, ui: &mut Ui) {
             });
         });
     });
+}
+
+/// Settings > Skin > Cape: pick a cape PNG, see it, take it off.
+fn cape_section(app: &mut App, ui: &mut Ui, player: &rus_core::accounts::Account) {
+    use rus_core::accounts::AccountKind;
+    group(ui, |ui| {
+        ui.horizontal(|ui| {
+            let (thumb, _) = ui.allocate_exact_size(Vec2::new(70.0, 112.0), Sense::hover());
+            ui.painter().rect_filled(thumb, radius(R_MD), BG_3);
+            ui.painter().rect_stroke(thumb, radius(R_MD), line(LINE_2), StrokeKind::Inside);
+            match crate::ui::cape_texture(app) {
+                Some(t) => {
+                    let inner = Rect::from_center_size(thumb.center(), Vec2::new(55.0, 88.0));
+                    egui::Image::new((t.id(), inner.size())).paint_at(ui, inner);
+                }
+                None => {
+                    let g = widgets::galley(ui, "No cape", caption(), TEXT_4, thumb.width());
+                    ui.painter().galley(thumb.center() - g.size() / 2.0, g, TEXT_4);
+                }
+            }
+            ui.add_space(18.0);
+            ui.vertical(|ui| {
+                widgets::para(ui, "Cape", title(), TEXT_1);
+                ui.add_space(2.0);
+                match player.kind {
+                    AccountKind::ElyBy => {
+                        widgets::para(
+                            ui,
+                            "Your Ely.by cape is managed on ely.by. Ely.by hands it to the game with your skin.",
+                            small(),
+                            TEXT_3,
+                        );
+                        ui.add_space(8.0);
+                        if Button::new("Open ely.by").icon(Icon::External).size(Size::Sm).show(ui).clicked() {
+                            let _ = rus_core::paths::open("https://ely.by");
+                        }
+                    }
+                    AccountKind::Microsoft => {
+                        widgets::para(
+                            ui,
+                            "Your Microsoft cape comes from your Minecraft profile. Pick it at minecraft.net; Mojang hands it to the game.",
+                            small(),
+                            TEXT_3,
+                        );
+                    }
+                    _ => {
+                        let (status, tone) = app.services.cape_status.clone();
+                        let (status, color) = if status.is_empty() {
+                            ("Pick a cape PNG. Offline and TLauncher accounts wear it.".to_string(), TEXT_3)
+                        } else {
+                            (status, tone.color())
+                        };
+                        widgets::para(ui, &status, small(), color);
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            let r = Field::new(&mut app.settings_ui.cape_path, Id::new("cape-path"))
+                                .hint("~/Pictures/cape.png")
+                                .icon(Icon::Image)
+                                .width((ui.available_width() - 190.0).max(160.0))
+                                .show(ui);
+                            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                            if Button::primary("Use").show(ui).clicked() || enter {
+                                use_cape(app);
+                            }
+                            let has = !app.state.settings.skin.cape_path.is_empty() || app.services.cape.is_some();
+                            if Button::ghost("Remove").enabled(has).show(ui).clicked() {
+                                remove_cape(app);
+                            }
+                        });
+                        ui.add_space(6.0);
+                        widgets::para(ui, rus_core::skins::CAPE_SHAPE, caption(), TEXT_4);
+                    }
+                }
+            });
+        });
+    });
+}
+
+fn use_cape(app: &mut App) {
+    let typed = app.settings_ui.cape_path.trim().to_string();
+    if typed.is_empty() {
+        app.services.cape_status = ("Type the path of a cape PNG first.".into(), Tone::Warning);
+        return;
+    }
+    match rus_core::skins::cape_from_file(&rus_core::paths::expand(&typed)) {
+        Ok(cape) => {
+            app.state.settings.skin.cape_path = typed;
+            app.services.cape_status = ("Wearing your own cape.".into(), Tone::Success);
+            if crate::accounts::active(app).kind.local_textures() {
+                let data_dir = app.data_dir.clone();
+                app.services.set_cape(Some(cape), &data_dir);
+            }
+            app.save_soon();
+        }
+        Err(error) => app.services.cape_status = (error.to_string(), Tone::Danger),
+    }
+}
+
+fn remove_cape(app: &mut App) {
+    app.state.settings.skin.cape_path.clear();
+    app.state.settings.skin.cape_url.clear();
+    app.settings_ui.cape_path.clear();
+    app.services.cape_status = ("No cape.".into(), Tone::Info);
+    let data_dir = app.data_dir.clone();
+    app.services.set_cape(None, &data_dir);
+    app.save_soon();
 }
 
 /* ----------------------------------------------------------------- game */
@@ -646,7 +856,7 @@ fn launcher(app: &mut App, ui: &mut Ui) {
             ),
             None if app.services.release_job.busy() => ("Checking GitHub…".to_string(), TEXT_3),
             None if app.services.release_checked => {
-                (format!("Rus Launcher {} is the newest.", rus_core::VERSION), SUCCESS)
+                (format!("Rus Launcher {} is the newest.", rus_core::VERSION), TEXT_2)
             }
             None => (format!("Rus Launcher {}", rus_core::VERSION), TEXT_2),
         };
@@ -808,14 +1018,10 @@ fn studio(app: &mut App, ui: &mut Ui) {
     let width = ui.available_width().min(420.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 84.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, radius(R_LG), crate::ui::STUDIO_INK);
+    painter.rect_filled(rect, radius(R_LG), BG_2);
     painter.rect_stroke(rect, radius(R_LG), egui::Stroke::new(1.0_f32, LINE_1), StrokeKind::Inside);
-    // the kit's venom accent bar
-    painter.rect_filled(
-        Rect::from_min_size(rect.min + Vec2::new(20.0, 16.0), Vec2::new(26.0, 3.0)),
-        radius(2),
-        crate::ui::STUDIO_VENOM,
-    );
+    // a short accent bar before MADE BY
+    painter.rect_filled(Rect::from_min_size(rect.min + Vec2::new(20.0, 16.0), Vec2::new(26.0, 3.0)), radius(2), ACCENT);
     let g = widgets::galley_spaced(ui, "MADE BY", semibold(10.5), TEXT_3, f32::INFINITY, 1.6);
     painter.galley(Pos2::new(rect.left() + 56.0, rect.top() + 10.5), g, TEXT_3);
     let x = rect.left() + 20.0;

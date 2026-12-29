@@ -106,7 +106,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
             (Page::Instance(_), Page::Library) => true,
             (a, b) => a == b,
         };
-        let g = widgets::galley_spaced(ui, label, semibold(13.5), TEXT_1, f32::INFINITY, 1.6);
+        let g = widgets::galley_spaced(ui, label, condensed(17.0), TEXT_1, f32::INFINITY, 1.4);
         let w = g.size().x + 26.0;
         let cell = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(w, rect.height()));
         let response = ui.interact(cell, Id::new(("nav", label)), Sense::click());
@@ -118,7 +118,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
             icon,
             color,
         );
-        let g = widgets::galley_spaced(ui, label, semibold(13.5), color, f32::INFINITY, 1.6);
+        let g = widgets::galley_spaced(ui, label, condensed(17.0), color, f32::INFINITY, 1.4);
         painter.galley(Pos2::new(x + 26.0, rect.center().y - g.size().y / 2.0), g, color);
         let underline = ui.ctx().animate_bool_with_time(Id::new(("nav-u", label)), active, D_BASE);
         if underline > 0.01 {
@@ -198,7 +198,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     let (sub, ready) = account_line(app, &account);
     let sub_w = widgets::text_width(ui, &sub, regular(11.5));
     let name_w = widgets::text_width(ui, &name, semibold(13.5));
-    let chip_w = 4.0 + 32.0 + 10.0 + sub_w.max(name_w).min(150.0) + 30.0;
+    let chip_w = 4.0 + 32.0 + 10.0 + (sub_w + 16.0).max(name_w).min(166.0) + 30.0;
     let chip = Rect::from_min_size(Pos2::new(right - chip_w, cy - 20.0), Vec2::new(chip_w, 40.0));
     let r = ui.interact(chip, Id::new("profile-chip"), Sense::click());
     let hover =
@@ -210,8 +210,11 @@ fn top_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     painter.circle_stroke(face.right_bottom() - Vec2::splat(2.0), 4.0, Stroke::new(2.0_f32, BG_0));
     let g = widgets::galley_line(ui, &name, semibold(13.5), TEXT_1, 150.0);
     painter.galley(Pos2::new(face.right() + 10.0, cy - 1.0 - g.size().y), g, TEXT_1);
+    // the account's service icon in front of its second line
+    let icon = Rect::from_min_size(Pos2::new(face.right() + 10.0, cy + 2.0), Vec2::splat(12.0));
+    crate::ui::paint_kind_icon(app, ui, icon, account.kind, false);
     let g = widgets::galley_line(ui, &sub, regular(11.5), TEXT_3, 150.0);
-    painter.galley(Pos2::new(face.right() + 10.0, cy + 1.0), g, TEXT_3);
+    painter.galley(Pos2::new(icon.right() + 4.0, cy + 1.0), g, TEXT_3);
     icons::paint(
         &painter,
         Rect::from_center_size(Pos2::new(chip.right() - 14.0, chip.center().y), Vec2::splat(14.0)),
@@ -424,70 +427,42 @@ pub fn play_button(app: &mut App, ui: &mut Ui, rect: Rect, id: Option<u64>, key:
     let hover = ui.ctx().animate_bool_with_time(response.id.with("h"), response.hovered(), D_FAST);
     let painter = ui.painter().clone();
     let time = ui.input(|i| i.time);
-    let r = radius(R_MD);
-    let (label, icon, top, bottom, glow) = match state {
-        PlayState::Play => ("PLAY", Icon::Play, GRAD_TOP, GRAD_BOTTOM, ACCENT),
-        PlayState::Install => ("INSTALL", Icon::Download, GRAD_TOP, GRAD_BOTTOM, ACCENT),
-        PlayState::Launching(_) => {
-            ("LAUNCHING", Icon::Play, mix(GRAD_TOP, BG_4, 0.55), mix(GRAD_BOTTOM, BG_4, 0.55), ACCENT)
-        }
-        PlayState::Running if hover > 0.5 => {
-            ("STOP", Icon::Stop, Color32::from_rgb(0x3a, 0x3f, 0x49), Color32::from_rgb(0x2a, 0x2e, 0x36), DANGER)
-        }
-        PlayState::Running => {
-            ("RUNNING", Icon::Play, Color32::from_rgb(0x2c, 0xb8, 0x72), Color32::from_rgb(0x1f, 0x8f, 0x57), SUCCESS)
-        }
-        PlayState::Failed => {
-            ("FIX IT", Icon::Wrench, Color32::from_rgb(0xf6, 0xb4, 0x45), Color32::from_rgb(0xd8, 0x8f, 0x1f), WARNING)
-        }
-        PlayState::None => ("NEW", Icon::Plus, BG_4, BG_3, ACCENT),
+    let pressed = response.is_pointer_button_down_on();
+    // flat fills: rust for PLAY and INSTALL, charcoal for every other state
+    let rust = if pressed { ACCENT_LO } else { mix(ACCENT, ACCENT_HI, hover) };
+    let calm = mix(BG_3, BG_4, hover);
+    let (label, icon, fill, fg, dot) = match state {
+        PlayState::Play => ("PLAY", Some(Icon::Play), rust, ON_ACCENT, None),
+        PlayState::Install => ("INSTALL", Some(Icon::Download), rust, ON_ACCENT, None),
+        PlayState::Launching(_) => ("LAUNCHING", None, mix(ACCENT_LO, BG_3, 0.35), ON_ACCENT, None),
+        PlayState::Running if hover > 0.5 => ("STOP", Some(Icon::Stop), calm, DANGER, None),
+        PlayState::Running => ("RUNNING", None, calm, TEXT_1, Some(SUCCESS)),
+        PlayState::Failed => ("FIX IT", Some(Icon::Wrench), calm, WARNING, None),
+        PlayState::None => ("NEW", Some(Icon::Plus), calm, TEXT_1, None),
     };
-    painter.add(
-        egui::epaint::Shadow { offset: [0, 10], blur: 34, spread: 0, color: alpha(glow, 0.22 + 0.2 * hover) }
-            .as_shape(rect, r),
-    );
-    widgets::gradient_rect(&painter, rect, r, mix(top, Color32::WHITE, 0.08 * hover), bottom);
-    painter.rect_stroke(rect, r, line(alpha(Color32::WHITE, 0.12)), StrokeKind::Inside);
-    // sheen sweep on hover
-    if hover > 0.05 && matches!(state, PlayState::Play | PlayState::Install) {
-        let phase = ((time * 0.9) % 1.4) as f32 / 1.4;
-        let x = rect.left() - 60.0 + (rect.width() + 120.0) * phase;
-        let sheen = Rect::from_min_max(
-            Pos2::new(x.max(rect.left()), rect.top()),
-            Pos2::new((x + 40.0).min(rect.right()), rect.bottom()),
-        );
-        if sheen.width() > 1.0 {
-            painter.rect_filled(sheen, radius(2), alpha(Color32::WHITE, 0.10 * hover));
-        }
-        ui.ctx().request_repaint();
-    }
-    let font = if rect.height() >= 52.0 { button_lg() } else { semibold(15.0) };
-    let g = widgets::galley_spaced(ui, label, font, Color32::WHITE, f32::INFINITY, 2.2);
+    let cut = if rect.height() >= 52.0 { CHAMFER } else { CHAMFER * 0.7 };
+    let outline = if fill == calm { line(LINE_3) } else { egui::Stroke::NONE };
+    widgets::chamfer(&painter, rect, cut, fill, outline);
+    let font = if rect.height() >= 52.0 { condensed(24.0) } else { condensed(19.0) };
+    let g = widgets::galley_spaced(ui, label, font, fg, f32::INFINITY, 2.0);
     let content = 18.0 + 10.0 + g.size().x;
     let x = rect.center().x - content / 2.0;
+    let mid = Pos2::new(x + 9.0, rect.center().y);
     if matches!(state, PlayState::Launching(_)) {
-        widgets::spinner(
-            &painter,
-            Rect::from_center_size(Pos2::new(x + 9.0, rect.center().y), Vec2::splat(18.0)),
-            Color32::WHITE,
-            time,
-        );
+        widgets::spinner(&painter, Rect::from_center_size(mid, Vec2::splat(18.0)), fg, time);
         ui.ctx().request_repaint();
-    } else {
-        icons::paint(
-            &painter,
-            Rect::from_center_size(Pos2::new(x + 9.0, rect.center().y), Vec2::splat(17.0)),
-            icon,
-            Color32::WHITE,
-        );
+    } else if let Some(dot) = dot {
+        painter.circle_filled(mid, 4.5, dot);
+    } else if let Some(icon) = icon {
+        icons::paint(&painter, Rect::from_center_size(mid, Vec2::splat(16.0)), icon, fg);
     }
-    painter.galley(Pos2::new(x + 28.0, rect.center().y - g.size().y / 2.0), g, Color32::WHITE);
+    painter.galley(Pos2::new(x + 28.0, rect.center().y - g.size().y / 2.0), g, fg);
     if let PlayState::Launching(fraction) = state {
         let bar = Rect::from_min_max(
             Pos2::new(rect.left() + 10.0, rect.bottom() - 5.0),
             Pos2::new(rect.right() - 10.0, rect.bottom() - 3.0),
         );
-        widgets::progress(&painter, bar, fraction, Color32::WHITE, time);
+        widgets::progress(&painter, bar, fraction, ON_ACCENT, time);
     }
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.clicked() {
@@ -519,7 +494,6 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
     let state = play_state(app, selected);
     let hair = match state {
         PlayState::Launching(_) => alpha(ACCENT, 0.7),
-        PlayState::Running => alpha(SUCCESS, 0.6),
         PlayState::Failed => alpha(WARNING, 0.6),
         _ => LINE_2,
     };
@@ -620,12 +594,6 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
         Some(Session::Running { started, .. }) => {
             let secs = (rus_core::now() - started).max(0) as u64;
             painter.circle_filled(Pos2::new(mx + 5.0, rect.center().y - 10.0), 4.5, SUCCESS);
-            let pulse = ((ui.input(|i| i.time) * 2.0).sin() as f32 + 1.0) / 2.0;
-            painter.circle_stroke(
-                Pos2::new(mx + 5.0, rect.center().y - 10.0),
-                4.5 + 4.0 * pulse,
-                Stroke::new(1.0_f32, alpha(SUCCESS, 0.5 * (1.0 - pulse))),
-            );
             let g = widgets::galley(
                 ui,
                 &format!("Playing  ·  {}", widgets::clock(secs)),
@@ -639,6 +607,9 @@ fn play_bar(app: &mut App, ui: &mut Ui, rect: Rect) {
                 _ if instance.loader == Loader::Horizon => "Signed in with Horizon's own launcher.".to_string(),
                 rus_core::accounts::AccountKind::ElyBy => {
                     format!("Playing as {} with Ely.by: skins and Ely.by servers work.", player.name)
+                }
+                rus_core::accounts::AccountKind::Microsoft => {
+                    format!("Playing as {} with Microsoft: every online-mode server works.", player.name)
                 }
                 kind => format!(
                     "Playing as {} ({}). The launcher keeps your skin service running.",
@@ -870,11 +841,14 @@ pub fn account_line(app: &App, account: &rus_core::accounts::Account) -> (String
         AccountKind::ElyBy if account.needs_sign_in => ("Ely.by · sign in again".into(), WARNING),
         AccountKind::ElyBy if app.services.accounts.checking() => ("Ely.by · checking…".into(), TEXT_4),
         AccountKind::ElyBy => ("Ely.by · signed in".into(), SUCCESS),
+        AccountKind::Microsoft if account.needs_sign_in => ("Microsoft · sign in again".into(), WARNING),
+        AccountKind::Microsoft if app.services.accounts.checking() => ("Microsoft · checking…".into(), TEXT_4),
+        AccountKind::Microsoft => ("Microsoft · signed in".into(), SUCCESS),
         AccountKind::TLauncher => match skin {
             Some(_) => ("TLauncher · skin".into(), if app.services.skin_server.is_some() { SUCCESS } else { TEXT_4 }),
             None => ("TLauncher · no skin".into(), TEXT_4),
         },
-        AccountKind::Offline => match skin {
+        AccountKind::Offline | AccountKind::Horizon => match skin {
             Some(skin) => (
                 format!("Offline · {} skin", skin.model),
                 if app.services.skin_server.is_some() { SUCCESS } else { TEXT_4 },
@@ -884,14 +858,19 @@ pub fn account_line(app: &App, account: &rus_core::accounts::Account) -> (String
     }
 }
 
-/// A small badge with the account kind, for lists.
-pub fn kind_badge(ui: &Ui, pos: Pos2, kind: rus_core::accounts::AccountKind) -> f32 {
-    let color = account_color(kind);
+/// A small badge with the account kind and its service icon, for lists.
+pub fn kind_badge(app: &mut App, ui: &Ui, pos: Pos2, kind: rus_core::accounts::AccountKind) -> f32 {
+    let color = match kind {
+        rus_core::accounts::AccountKind::Offline => TEXT_2,
+        kind => account_color(kind),
+    };
     let g = widgets::galley(ui, kind.label(), semibold(11.0), color, f32::INFINITY);
-    let rect = Rect::from_min_size(pos, Vec2::new(g.size().x + 14.0, 18.0));
+    let rect = Rect::from_min_size(pos, Vec2::new(g.size().x + 30.0, 18.0));
     ui.painter().rect_filled(rect, radius(R_PILL), alpha(color, 0.14));
     ui.painter().rect_stroke(rect, radius(R_PILL), line(alpha(color, 0.35)), StrokeKind::Inside);
-    ui.painter().galley(rect.center() - g.size() / 2.0, g, color);
+    let icon = Rect::from_min_size(Pos2::new(rect.left() + 4.0, rect.top() + 3.0), Vec2::splat(12.0));
+    crate::ui::paint_kind_icon(app, ui, icon, kind, false);
+    ui.painter().galley(Pos2::new(icon.right() + 5.0, rect.center().y - g.size().y / 2.0), g, color);
     rect.width()
 }
 
@@ -904,7 +883,12 @@ fn profile(app: &mut App, ui: &mut Ui) {
         ui.vertical(|ui| {
             widgets::para(ui, &active.name, title(), TEXT_1);
             let (line, color) = account_line(app, &active);
-            widgets::para(ui, &line, caption(), if color == TEXT_4 { TEXT_3 } else { color });
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
+                crate::ui::paint_kind_icon(app, ui, r, active.kind, false);
+                widgets::para(ui, &line, caption(), if color == WARNING { WARNING } else { TEXT_3 });
+            });
         });
     });
     ui.add_space(8.0);
@@ -922,7 +906,7 @@ fn profile(app: &mut App, ui: &mut Ui) {
             crate::ui::paint_avatar(app, ui, face, &account);
             let g = widgets::galley_line(ui, &account.name, semibold(14.0), TEXT_1, rect.width() - 120.0);
             ui.painter().galley(Pos2::new(face.right() + 12.0, rect.top() + 7.0), g, TEXT_1);
-            let w = kind_badge(ui, Pos2::new(face.right() + 12.0, rect.top() + 26.0), account.kind);
+            let w = kind_badge(app, ui, Pos2::new(face.right() + 12.0, rect.top() + 26.0), account.kind);
             if account.needs_sign_in {
                 let g = widgets::galley(ui, "Sign in again", caption(), WARNING, f32::INFINITY);
                 ui.painter().galley(Pos2::new(face.right() + 20.0 + w, rect.top() + 27.0), g, WARNING);

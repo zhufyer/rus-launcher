@@ -67,6 +67,14 @@ pub struct SkinSettings {
     /// The name the player plays as.
     #[serde(default)]
     pub account: Option<String>,
+    /// The cape PNG picked under Settings > Skin, worn by offline and
+    /// TLauncher accounts. Empty: none of their own.
+    #[serde(default)]
+    pub cape_path: String,
+    /// The cape the last nickname lookup found (TLauncher, Ely.by or
+    /// Mojang), fetched again on start when no own cape is picked.
+    #[serde(default)]
+    pub cape_url: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -144,6 +152,18 @@ pub struct Settings {
     /// The Zhufyer Play logo for a moment when the launcher opens (Settings > Launcher).
     #[serde(default = "yes")]
     pub show_startup_logo: bool,
+    /// The Azure application (client) ID for Microsoft sign-in. Empty by
+    /// default: see docs/ACCOUNTS.md. `RUS_MS_CLIENT_ID` overrides it.
+    #[serde(default)]
+    pub ms_client_id: String,
+    /// Rus Cosmetics: the pack skin, cape, card and frame colour other Rus
+    /// players see. Older settings get it switched on with nothing picked.
+    #[serde(default)]
+    pub cosmetics: crate::cosmetics::Choice,
+    /// The player's own skin/cape/card (Settings > Cosmetics > My own): share it,
+    /// and show other players' own looks. Both on by default.
+    #[serde(default)]
+    pub share: crate::share::Switches,
 }
 
 impl Default for Settings {
@@ -163,6 +183,9 @@ impl Default for Settings {
             download_threads: None,
             horizon_intro_seen: false,
             show_startup_logo: true,
+            ms_client_id: String::new(),
+            cosmetics: crate::cosmetics::Choice::default(),
+            share: crate::share::Switches::default(),
         }
     }
 }
@@ -226,5 +249,7 @@ mod tests {
         assert!(Settings::default().show_startup_logo);
         assert_eq!(s.threads(), 8);
         assert_eq!(SkinSource::parse("elyby"), SkinSource::ElyBy);
+        assert!(s.skin.cape_path.is_empty() && s.ms_client_id.is_empty(), "0.5.4 settings have no cape");
+        assert!(s.cosmetics.enabled && s.cosmetics.skin == 0, "0.5.4 settings get cosmetics on, nothing picked");
     }
 }

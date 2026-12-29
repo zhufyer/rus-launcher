@@ -130,9 +130,18 @@ pub struct Services {
     pub updates: HashMap<(u64, String), UpdateFound>,
     pub update_job: Slot<(u64, BTreeMap<String, UpdateFound>, BTreeMap<String, ContentMeta>)>,
     pub skin_job: Slot<rus_core::skins::FoundSkin>,
+    /// The saved cape of a nickname lookup, fetched again on start.
+    cape_job: Slot<Vec<u8>>,
     pub skin: Option<rus_core::skins::FoundSkin>,
     pub skin_status: (String, Tone),
     pub skin_server: Option<rus_core::skin::Server>,
+    /// The cape the active offline or TLauncher account wears (a checked
+    /// PNG), served next to the skin.
+    pub cape: Option<Vec<u8>>,
+    pub cape_status: (String, Tone),
+    /// The worn skin goes through the local skin service (offline and
+    /// TLauncher), not the account's own server (Ely.by, Microsoft).
+    serve_skin: bool,
     /// Name and dashed UUID of the active account: who the skin service says
     /// the player is.
     pub player: (String, String),
@@ -177,9 +186,13 @@ impl Services {
             updates: HashMap::new(),
             update_job: Slot::default(),
             skin_job: Slot::default(),
+            cape_job: Slot::default(),
             skin: None,
             skin_status: (String::new(), Tone::Info),
             skin_server: None,
+            cape: None,
+            cape_status: (String::new(), Tone::Info),
+            serve_skin: false,
             player: ("Player".into(), rus_core::skin::offline_uuid("Player")),
             accounts: crate::accounts::AccountServices::new(tokens),
             injector: None,
@@ -248,6 +261,37 @@ impl Services {
         });
     }
 
+    /// The cape an offline or TLauncher account wears: the PNG picked under
+    /// Settings > Skin, else (offline only, `saved_lookup`) the cape the last
+    /// nickname lookup found. A TLauncher account's own cape arrives with its
+    /// skin lookup.
+    pub fn restore_cape(&mut self, state: &State, data_dir: &Path, saved_lookup: bool) {
+        let skin = &state.settings.skin;
+        if !skin.cape_path.is_empty() {
+            match rus_core::skins::cape_from_file(&rus_core::paths::expand(&skin.cape_path)) {
+                Ok(cape) => {
+                    self.cape_status = ("Wearing your own cape.".into(), Tone::Success);
+                    self.set_cape(Some(cape), data_dir);
+                }
+                Err(error) => self.cape_status = (error.to_string(), Tone::Warning),
+            }
+            return;
+        }
+        if saved_lookup && skin.source != rus_core::settings::SkinSource::Local && !skin.cape_url.is_empty() {
+            let url = skin.cape_url.clone();
+            self.cape_job.start(self.w(), move |_| {
+                rus_core::skins::fetch_cape(&url).ok_or_else(|| Error::Other("The saved cape is gone.".into()))
+            });
+        }
+    }
+
+    /// Puts a cape on the active account (or takes it off), through the
+    /// local skin service.
+    pub fn set_cape(&mut self, cape: Option<Vec<u8>>, data_dir: &Path) {
+        self.cape = cape;
+        self.sync_server(data_dir);
+    }
+
     /// Hands a skin to the local Yggdrasil service, starting it the first time.
     pub fn wear(&mut self, skin: rus_core::skins::FoundSkin, data_dir: &Path) {
         self.wear_as(skin, data_dir, true);
@@ -256,29 +300,35 @@ impl Services {
     /// Shows a skin as the active account's; with `serve`, the local skin
     /// service hands it to the game under the active account's name.
     pub fn wear_as(&mut self, skin: rus_core::skins::FoundSkin, data_dir: &Path, serve: bool) {
-        let (name, uuid) = self.player.clone();
-        if serve {
-            let worn = rus_core::skin::Skin {
-                bytes: skin.bytes.clone(),
-                model: if skin.model == "slim" { "slim".into() } else { "default".into() },
-            };
-            match self.skin_server.as_ref() {
-                Some(server) => {
-                    server.set_profile(&name, &uuid);
-                    server.set_skin(Some(worn));
-                }
-                None => {
-                    self.skin_server = rus_core::skin::Server::start(
-                        data_dir,
-                        rus_core::skin::Profile { name, uuid, skin: Some(worn) },
-                    );
-                }
-            }
-        } else if let Some(server) = self.skin_server.as_ref() {
-            server.set_skin(None);
-        }
+        self.serve_skin = serve;
         self.skin = Some(skin);
+        self.sync_server(data_dir);
         self.ensure_injector(data_dir);
+    }
+
+    /// Makes the local skin service serve what the active account wears: the
+    /// skin when it is served locally, and the cape. Starts it the first time
+    /// there is something to serve.
+    fn sync_server(&mut self, data_dir: &Path) {
+        let (name, uuid) = self.player.clone();
+        let worn = self.skin.as_ref().filter(|_| self.serve_skin).map(|skin| rus_core::skin::Skin {
+            bytes: skin.bytes.clone(),
+            model: if skin.model == "slim" { "slim".into() } else { "default".into() },
+        });
+        let cape = self.cape.clone();
+        match self.skin_server.as_ref() {
+            Some(server) => {
+                server.set_profile(&name, &uuid);
+                server.set_skin(worn);
+                server.set_cape(cape);
+            }
+            None if worn.is_some() || cape.is_some() => {
+                self.skin_server =
+                    rus_core::skin::Server::start(data_dir, rus_core::skin::Profile { name, uuid, skin: worn, cape });
+                self.ensure_injector(data_dir);
+            }
+            None => {}
+        }
     }
 
     pub fn ensure_injector(&mut self, data_dir: &Path) {
@@ -341,12 +391,13 @@ impl Services {
 /* ------------------------------------------------------------- actions */
 
 /// The account the game is told about, for Offline and TLauncher accounts:
-/// the skin service's token and profile when it serves a skin (so everyone
-/// sees it), else a plain offline account. Ely.by is handled in [`play`].
+/// the skin service's token and profile when it serves a skin or a cape (so
+/// everyone sees them), else a plain offline account. Ely.by and Microsoft
+/// are handled in [`play`].
 fn account(app: &App) -> (Account, Vec<String>) {
     let s = &app.services;
     let active = crate::accounts::active(app);
-    if let (Some(server), Some(_)) = (s.skin_server.as_ref(), s.skin.as_ref()) {
+    if let Some(server) = s.skin_server.as_ref().filter(|server| server.has_textures()) {
         if let Some(jar) = s.injector.as_ref() {
             server.set_profile(&active.name, &active.uuid);
             let args = server.jvm_args(jar);
@@ -390,7 +441,7 @@ pub fn play(app: &mut App, id: u64, join: Join) {
     } else {
         let active = crate::accounts::active(app);
         let (account, agent_args) =
-            if active.kind == AccountKind::ElyBy { (Account::offline(&active.name), Vec::new()) } else { account(app) };
+            if active.kind.signs_in() { (Account::offline(&active.name), Vec::new()) } else { account(app) };
         let mut jvm_args = rus_core::settings::split_args(&app.state.settings.jvm_args);
         jvm_args.extend(rus_core::settings::split_args(&instance.jvm_args));
         let options = launch::Options {
@@ -408,9 +459,30 @@ pub fn play(app: &mut App, id: u64, join: Join) {
             account,
             jvm_args,
             agent_args,
+            cosmetics: Some((app.data_dir.clone(), app.state.settings.cosmetics, app.state.settings.share)),
             cache,
         };
-        if active.kind == AccountKind::ElyBy {
+        if active.kind == AccountKind::Microsoft {
+            let tokens = app.services.accounts.tokens.clone();
+            let client_id = crate::accounts::ms_client_id(app);
+            Job::spawn(Progress::with_waker(Some(waker)), move |p| {
+                let mut options = options;
+                p.set_stage("Checking your Microsoft sign-in", 0);
+                let ms = client_id.map(|id| rus_core::microsoft::Microsoft::new(&id, rus_core::yggdrasil::Http));
+                let checked = rus_core::accounts::ms_check(ms.as_ref(), tokens.as_ref(), &active, rus_core::now())?;
+                let mut player = active.clone();
+                if let Some((name, uuid)) = checked.profile.clone() {
+                    player.name = name;
+                    player.uuid = uuid;
+                }
+                p.check()?;
+                // the real token, `msa`, and no authlib-injector: the game
+                // talks to Mojang itself
+                options.account = rus_core::accounts::launch_account(&player, &checked.secret);
+                options.agent_args = Vec::new();
+                launch::prepare(&options, p).map(Launchable::Java)
+            })
+        } else if active.kind == AccountKind::ElyBy {
             let tokens = app.services.accounts.tokens.clone();
             let data_dir = app.data_dir.clone();
             Job::spawn(Progress::with_waker(Some(waker)), move |p| {
@@ -839,6 +911,7 @@ pub fn poll(app: &mut App) {
         }
     }
     poll_skin(app);
+    poll_cape(app);
     poll_release(app);
     if let Some(result) = app.services.java_job.poll() {
         match result {
@@ -1107,6 +1180,13 @@ fn poll_skin(app: &mut App) {
                 s.uuid = found.uuid.clone();
                 s.account = Some(found.name.clone());
                 let source = s.source.label();
+                // a nickname lookup brings that nickname's cape along (Ely.by,
+                // TLauncher, Mojang); it is worn unless the player picked one
+                let looked_up = s.source != rus_core::settings::SkinSource::Local;
+                if looked_up {
+                    s.cape_url = found.cape_url.clone();
+                }
+                let own_cape = !s.cape_path.is_empty();
                 app.services.skin_status =
                     (format!("{} wears a {} skin from {source}.", found.name, found.model), Tone::Success);
                 app.save_soon();
@@ -1116,12 +1196,35 @@ fn poll_skin(app: &mut App) {
                         app.textures.forget(key);
                     }
                     let data_dir = app.data_dir.clone();
+                    let cape = found.cape.clone();
                     app.services.wear(found, &data_dir);
+                    if looked_up && !own_cape {
+                        app.services.cape_status = match &cape {
+                            Some(_) => ("Wearing the cape that came with this skin.".into(), Tone::Success),
+                            None => (String::new(), Tone::Info),
+                        };
+                        app.services.set_cape(cape, &data_dir);
+                    }
                 }
             }
             Err(error) => {
                 app.services.skin_status = (error.to_string(), Tone::Danger);
             }
+        }
+    }
+}
+
+fn poll_cape(app: &mut App) {
+    if let Some(result) = app.services.cape_job.poll() {
+        let active = crate::accounts::active(app);
+        match result {
+            Ok(cape) if active.kind == AccountKind::Offline && app.state.settings.skin.cape_path.is_empty() => {
+                app.services.cape_status = ("Wearing the cape that came with your skin.".into(), Tone::Success);
+                let data_dir = app.data_dir.clone();
+                app.services.set_cape(Some(cape), &data_dir);
+            }
+            Ok(_) => {}
+            Err(error) => app.services.cape_status = (error.to_string(), Tone::Warning),
         }
     }
 }

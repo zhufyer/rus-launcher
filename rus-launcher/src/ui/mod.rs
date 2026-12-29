@@ -1,6 +1,7 @@
 //! Pages and overlays. Shared drawing helpers live here.
 
 pub mod browse;
+pub mod cosmetics;
 pub mod home;
 pub mod instance;
 pub mod library;
@@ -26,9 +27,6 @@ pub const RUS_MARK: &str = "brand/mark.png";
 pub const STUDIO_MARK_SM: &str = "brand/zhufyer-play-mark-sm.png";
 pub const STUDIO_LOGOTYPE: &str = "brand/zhufyer-play-logotype.png";
 pub const STUDIO_LOGOTYPE_LG: &str = "brand/zhufyer-play-logotype-lg.png";
-/// The brand kit's ink and venom green.
-pub const STUDIO_INK: egui::Color32 = egui::Color32::from_rgb(0x0a, 0x0c, 0x19);
-pub const STUDIO_VENOM: egui::Color32 = egui::Color32::from_rgb(0x16, 0xc4, 0x5f);
 
 /// The picture an instance is shown with, when it is ready.
 pub fn cover_texture(app: &mut App, instance: &Instance) -> Option<TextureHandle> {
@@ -233,6 +231,69 @@ pub fn paint_default_face(ui: &Ui, rect: Rect) {
         CornerRadius::ZERO,
         Color32::WHITE,
     );
+}
+
+/// An account kind's service icon: Microsoft's four squares, the Ely.by,
+/// TLauncher and Horizon logos, a person for offline accounts. `dim` for a
+/// kind that cannot be picked.
+pub fn paint_kind_icon(app: &mut App, ui: &Ui, rect: Rect, kind: rus_core::accounts::AccountKind, dim: bool) {
+    use rus_core::accounts::AccountKind;
+    let fade = |c: Color32| if dim { alpha(c, 0.35) } else { c };
+    let painter = ui.painter();
+    match kind {
+        AccountKind::Microsoft => {
+            let gap = (rect.width() * 0.06).max(1.0);
+            let side = (rect.width() - gap) / 2.0;
+            let colors = [
+                Color32::from_rgb(0xF2, 0x50, 0x22),
+                Color32::from_rgb(0x7F, 0xBA, 0x00),
+                Color32::from_rgb(0x00, 0xA4, 0xEF),
+                Color32::from_rgb(0xFF, 0xB9, 0x00),
+            ];
+            for (i, color) in colors.into_iter().enumerate() {
+                let min = rect.min + Vec2::new((i % 2) as f32 * (side + gap), (i / 2) as f32 * (side + gap));
+                painter.rect_filled(Rect::from_min_size(min, Vec2::splat(side)), CornerRadius::ZERO, fade(color));
+            }
+        }
+        AccountKind::Offline => {
+            painter.rect_filled(rect, radius(R_SM), fade(BG_5));
+            crate::icons::paint(painter, rect.shrink(rect.width() * 0.2), crate::icons::Icon::User, fade(TEXT_1));
+        }
+        kind => {
+            let path = match kind {
+                AccountKind::ElyBy => "brand/accounts/elyby.png",
+                AccountKind::TLauncher => "brand/accounts/tlauncher.png",
+                _ => "brand/accounts/horizon.png",
+            };
+            match app.textures.bundled(path) {
+                Some(texture) => {
+                    egui::Image::new((texture.id(), rect.size()))
+                        .tint(fade(Color32::WHITE))
+                        .corner_radius(radius(R_SM))
+                        .paint_at(ui, rect);
+                }
+                None => {
+                    painter.rect_filled(rect, radius(R_SM), fade(account_color(kind)));
+                }
+            }
+        }
+    }
+}
+
+/// The outside of the worn cape, built once per cape (keyed by its bytes,
+/// so a new cape shows the next frame).
+pub fn cape_texture(app: &mut App) -> Option<TextureHandle> {
+    use std::hash::{Hash as _, Hasher as _};
+    let cape = app.services.cape.as_ref()?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    cape.hash(&mut hasher);
+    let key = format!("cape:{:016x}", hasher.finish());
+    if let Some(t) = app.textures.get(&key) {
+        return Some(t);
+    }
+    let image = crate::textures::cape_outer(cape)?;
+    let ctx = app.ctx.clone();
+    Some(app.textures.put(&ctx, &key, image, true))
 }
 
 /// Builds (once) and returns one of the skin views.

@@ -19,7 +19,7 @@ use rus_core::updater::{self, Release};
 use crate::app::App;
 use crate::icons::{self, Icon};
 use crate::theme::*;
-use crate::ui::{RUS_MARK, STUDIO, STUDIO_INK, STUDIO_LOGOTYPE_LG, STUDIO_VENOM};
+use crate::ui::{RUS_MARK, STUDIO, STUDIO_LOGOTYPE_LG};
 
 /// The popup stays up at least this long, so it never just flickers.
 const MIN_SHOW: f64 = 1.3;
@@ -236,25 +236,15 @@ fn draw(boot: &Boot, ctx: &Context, now: f64, elapsed: f64) {
             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
         let painter = ui.painter();
-        painter.rect_filled(screen, 0.0, STUDIO_INK);
-        painter.rect_stroke(screen, 0.0, line(alpha(Color32::WHITE, 0.07)), egui::StrokeKind::Inside);
+        painter.rect_filled(screen, 0.0, BG_0);
+        painter.rect_stroke(screen, 0.0, line(LINE_2), egui::StrokeKind::Inside);
 
-        // the logotype, a little above centre, with a soft venom glow behind the Z
+        // the logotype, a little above centre; no glow
         let center = Pos2::new(screen.center().x, screen.top() + screen.height() * 0.40);
         let logo_bottom = if let Some(logo) = &boot.logo {
             let s = logo.size_vec2();
             let w = (screen.width() * 0.62).min(340.0) * (0.97 + 0.03 * fade);
             let r = Rect::from_center_size(center, Vec2::new(w, w * s.y / s.x));
-            painter.add(
-                egui::epaint::Shadow { offset: [0, 0], blur: 70, spread: 0, color: alpha(STUDIO_VENOM, 0.18 * fade) }
-                    .as_shape(
-                        Rect::from_center_size(
-                            r.left_center() + Vec2::new(r.height() * 0.6, 0.0),
-                            Vec2::splat(r.height() * 0.7),
-                        ),
-                        radius(R_XL),
-                    ),
-            );
             let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
             painter.image(logo.id(), r, uv, alpha(Color32::WHITE, fade));
             r.bottom()
@@ -270,7 +260,7 @@ fn draw(boot: &Boot, ctx: &Context, now: f64, elapsed: f64) {
         match boot.fraction(now) {
             Some(f) => {
                 let done = Rect::from_min_size(bar.min, Vec2::new(bar.width() * f.clamp(0.0, 1.0), bar.height()));
-                painter.rect_filled(done, radius(2), alpha(STUDIO_VENOM, fade));
+                painter.rect_filled(done, radius(2), alpha(ACCENT, fade));
             }
             None => {
                 let t = if boot.held { 0.35 } else { (now * 0.9).fract() as f32 };
@@ -281,7 +271,7 @@ fn draw(boot: &Boot, ctx: &Context, now: f64, elapsed: f64) {
                     Pos2::new((x0 + seg).min(bar.right()), bar.bottom()),
                 );
                 if r.width() > 0.0 {
-                    painter.rect_filled(r, radius(2), alpha(STUDIO_VENOM, fade));
+                    painter.rect_filled(r, radius(2), alpha(ACCENT, fade));
                 }
             }
         }
